@@ -129,6 +129,21 @@ be_agent_start() {
   return 1
 }
 
+# hc runs an explicit command with the core's environment (launchd's, on macOS), not the
+# user's shell setup: PATH entries and variables from ~/.zshrc are missing (only a bare
+# `hc run` gets a login shell). So start the program through the user's interactive login
+# shell, which execs it: same process, same hc status, the user's environment.
+# PROJECT_USER_SHELL=0 opts out (e.g. an rc file that blocks or execs something else).
+# Usage: _hc_user_shell_argv <program> [args...]  -> sets the array _HC_ARGV (bash 3.2: no namerefs)
+_hc_user_shell_argv() {
+  local sh="${SHELL:-/bin/zsh}"   # the mod may run project without $SHELL; macOS default
+  if [[ "${PROJECT_USER_SHELL:-1}" != "0" && -x "$sh" ]] && [[ "${sh##*/}" == zsh || "${sh##*/}" == bash ]]; then
+    _HC_ARGV=("$sh" -lic 'exec "$0" "$@"' "$@")
+  else
+    _HC_ARGV=("$@")
+  fi
+}
+
 # See the contract in backend/herdr.sh. Launches `claude <args> <message>` with hc.
 # Prints "<terminal name> <tab id>" as soon as the terminal exists.
 be_spawn() {
@@ -172,7 +187,8 @@ be_spawn() {
   [[ -z "$pre" ]] || "$pre" "$name" "" "$sid" >/dev/null || return 1
 
   local out
-  out=$(hc run --bg --no-parent --name "$name" --cwd "$cwd" "${labels[@]}" --json -- claude ${args[@]+"${args[@]}"} 2>&1) || {
+  _hc_user_shell_argv claude ${args[@]+"${args[@]}"}
+  out=$(hc run --bg --no-parent --name "$name" --cwd "$cwd" "${labels[@]}" --json -- "${_HC_ARGV[@]}" 2>&1) || {
     echo "error: failed to start $name" >&2
     echo "$out" >&2
     return 1
@@ -268,7 +284,8 @@ _be_q_launch() {
     </dev/null >/dev/null 2>&1
 }
 
-# Deliver a message. Args after the message: --wait, --until S (ignored: hc waits for the
+# Deliver a message. Args after the message: --from ROLE (the sending agent's role, see
+# below), --wait, --until S (ignored: hc waits for the
 # turn the send started), --timeout MS (hc takes seconds). hc holds the send while a person
 # is typing, so there is no draft stash.
 # A blocked target (hc refuses without --force, which could answer its prompt) never loses
@@ -284,9 +301,10 @@ _be_q_launch() {
 # target messaged us while still working) — that is not the end of the turn, so wait again.
 be_prompt() {
   local pane="$1" message="$2"; shift 2
-  local do_wait=false timeout_s=180
+  local do_wait=false timeout_s=180 from="" queued_msg
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --from)    from="${2:-}"; shift 2 ;;
       --wait)    do_wait=true; shift ;;
       --until)   shift 2 ;;
       --timeout) timeout_s="$(( ($2 + 999) / 1000 ))"; shift 2 ;;
@@ -296,12 +314,21 @@ be_prompt() {
   local deadline=$(( SECONDS + timeout_s ))
   local out rc reason wres dir remaining args
   dir=$(_q_dir "$pane")
+  # The sender: hc wraps a send from an hc terminal in <hc from="<addr> <name>">, and the
+  # name is <project>-<role>, so nothing to add. Outside an hc terminal there is no envelope,
+  # and a queued message is sent later by the dlv- courier terminal, whose envelope names the
+  # courier: both carry <project from="ROLE"> themselves (the innermost from is the sender).
+  queued_msg="$message"
+  if [[ -n "$from" ]]; then
+    queued_msg="<project from=\"$from\">$message</project>"
+    [[ -z "${HC_TERMINAL_ID:-}" ]] && message="$queued_msg"
+  fi
 
   while true; do
     if [[ -d "$dir" ]] && _q_pending "$dir"; then
       # earlier messages are still queued: keep order
       if ! $do_wait; then
-        _q_enqueue "$pane" "$message" && echo '{"queued":true}'
+        _q_enqueue "$pane" "$queued_msg" && echo '{"queued":true}'
         return 0
       fi
       if (( SECONDS >= deadline )); then
@@ -324,7 +351,7 @@ be_prompt() {
     _hc_send_failed "$out" "$rc" || break
     if _be_q_retryable "$out"; then
       if ! $do_wait; then
-        _q_enqueue "$pane" "$message" && echo '{"queued":true}'
+        _q_enqueue "$pane" "$queued_msg" && echo '{"queued":true}'
         return 0
       fi
       if (( SECONDS >= deadline )); then

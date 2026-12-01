@@ -24,7 +24,7 @@ All communication goes through the `project` CLI:
 - **`project ask <role> <question>`** — blocking question, prints the reply to stdout
 - **`project research <question>`** — async domain question routed to the researcher
 
-Messages are automatically prefixed with `FROM(<sender>):` so every agent knows who's talking. Messages without a prefix came from a human.
+Messages from another agent arrive in a tag naming the sender: `<hc from="<addr> <project>-<role>">…</hc>` on the Herdr app, `<project from="<role>">…</project>` on classic Herdr. When both are present (a message that was queued for a blocked agent and delivered later by a `dlv-` courier terminal), the inner `<project from>` is the sender. No tag means a human.
 
 When an agent messages a stopped agent, the CLI auto-escalates to the orchestrator with a `NEED` signal — the orchestrator decides whether to bring it back.
 

@@ -121,6 +121,7 @@ One home for the code: **`~/.local/share/project-orchestration`, a git clone at 
 ### Step 3 decisions (hc backend)
 
 - **Backend choice:** `HC_TERMINAL_ID` set and `HERDR_ENV` unset → hc; otherwise classic. `PROJECT_BACKEND=hc|herdr` overrides.
+- **Agent environment:** `hc run <cmd>` gives an explicit command the core's environment (launchd's on macOS), not the user's shell setup, so `~/.zshrc` PATH entries and variables were missing. hc agents are launched as `$SHELL -lic 'exec "$0" "$@"' claude …` (zsh/bash only; `/bin/zsh` if `$SHELL` is unset): the shell loads the user's rc files and execs claude, so hc still sees `claude-code` status. `PROJECT_USER_SHELL=0` launches claude directly. The deliverer terminal needs no wrapper.
 - **Contract additions:** `be_spawn` creates the terminal, starts the agent and delivers the first task in a single call. Its `--pre-task` hook registers the role before the agent can run anything (classic: between agent start and the prompt, as before; hc: before `hc run`, because names are deterministic). Also `be_self`, `be_self_workspace` and `be_self_project`.
 - **Project identity on hc:** hc can't inject `HERDR_PROJECT`, so the CLI reads the calling terminal's `project` label.
 - **Session id on hc:** hc has no session API. `be_spawn` passes `--session-id <uuid>` and stores it as a `session=` label. Not verified: whether `--resume` keeps that id.

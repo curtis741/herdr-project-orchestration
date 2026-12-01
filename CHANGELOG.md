@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.1
+
+- **One sender tag instead of `FROM(role):`.** On the Herdr app, hc already wraps agent messages in `<hc from="<addr> <project>-<role>">…</hc>`, so the CLI no longer adds `FROM(role):` (it was doubled). On classic Herdr the CLI wraps them in `<project from="<role>">…</project>`. A message queued for a blocked agent and delivered later by a `dlv-` courier carries `<project from>` inside the courier's `<hc>` tag; the inner one is the sender. No tag still means a human. `[to <role>] ` for hosted roles now sits inside the tag.
+- **Agents on the Herdr app get your shell environment.** New agents start through your login shell (`$SHELL -lic`), so PATH entries and variables from `~/.zshrc` are there (e.g. `psql`). Before, they inherited the hc daemon's bare environment. Agents already running keep their old environment until recycled. Opt out with `PROJECT_USER_SHELL=0`.
+
 ## 0.13.0
 
 - **Projects without an epic.** Leave the key empty (`project start "" "<goal>"`, or an empty epic key in the panel's Start dialog) or use a `WORK-` key. The project gets the next `work-NNN`, the label is its goal, and there's no tracker: the researcher writes task files to `$(project dir)/tasks/`, workers update their task's `status:` and still open PRs, and the librarian makes no transitions. At plan confirmation the orchestrator offers to create an epic and tickets instead. Shared rules are in `start-project/task-files.md`.

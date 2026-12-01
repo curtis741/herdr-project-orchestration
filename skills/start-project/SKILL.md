@@ -129,7 +129,8 @@ Three commands, each with different blocking behavior:
 
 `project register orchestrator` (above) makes you the host of the librarian and researcher. Nothing is spawned for them at startup, so senders never change. The watcher is **unassigned**: no agent holds it (`project status watcher` → `unassigned`).
 
-- A message for a role you host arrives as `[to <role>] FROM(<sender>): …`. The first time one arrives for a role, read that role's **When hosted** section in `~/.claude/skills/start-project/<role>.md` (only that section) and follow it for every message to that role.
+- Messages from another agent arrive in a tag naming the sender: `<hc from="<addr> <project>-<role>">…</hc>` on the Herdr app, `<project from="<role>">…</project>` on classic Herdr. When both are present (a message that was queued for a blocked agent and delivered later by a `dlv-` courier terminal), the inner `<project from>` is the sender. No tag means a human.
+- A message for a role you host starts with `[to <role>] ` inside that tag. The first time one arrives for a role, read that role's **When hosted** section in `~/.claude/skills/start-project/<role>.md` (only that section) and follow it for every message to that role.
 - Hand-offs between roles you host are your own steps. Don't message a role you host: the CLI refuses it (`error: you host '<role>' yourself`). Wherever this skill says to prompt or ask the librarian or researcher, do that role's work yourself until the role has its own agent.
 - Nobody signals an unassigned role: `project prompt watcher …` fails at once (`has no agent — do it yourself`). Until the watcher has its own agent, each worker watches its own PR's CI, and the librarian sends no WATCH.
 

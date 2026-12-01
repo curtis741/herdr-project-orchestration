@@ -117,7 +117,7 @@ Then `project log --tail` and say in one line that the worker is waiting on the 
 
 ## Stage 2: The signal lands with you
 
-The worker's signal arrives as `[to librarian] FROM(demo-worker): DONE — DEMO-TASK-001 …`. Show that in one line: the worker sent it to `librarian`, and it landed here because I host that role — senders don't change, hosting decides where it lands.
+The worker's signal arrives as `<hc from="… <project>-demo-worker">[to librarian] DONE — DEMO-TASK-001 …</hc>` (classic Herdr: `<project from="demo-worker">…</project>`). Show that in one line: the worker sent it to `librarian`, and it landed here because I host that role — senders don't change, hosting decides where it lands.
 
 Then:
 1. Ack it as librarian: note DEMO-TASK-001 done (you hold this in your own context; don't message yourself — a host messaging its own role is refused).

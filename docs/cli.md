@@ -115,6 +115,6 @@ When a newer release exists, `project` prints `project: vX is out … run 'proje
 
 ## Message routing
 
-Messages sent with `project prompt` are automatically prefixed with `FROM(<sender>):` so every agent knows who's talking. Messages without a prefix came from a human. A message for a role the receiver only *hosts* starts with `[to <role>] `, so the host knows which role's rules apply. An agent that messages a role it hosts itself is refused: it is that role.
+Messages sent with `project prompt`, `ask`, `research`, `punt` and spinoff-done arrive in a tag naming the sender: `<hc from="<addr> <project>-<role>">…</hc>` on the Herdr app, `<project from="<role>">…</project>` on classic Herdr. When both are present (a message that was queued for a blocked agent and delivered later by a `dlv-` courier terminal), the inner `<project from>` is the sender. No tag means a human. The CLI marks the sender through the backend (`be_prompt --from <role>`): hc adds its own envelope, so the plugin only adds `<project from>` where hc's is missing or names the courier. A message for a role the receiver only *hosts* starts with `[to <role>] `, so the host knows which role's rules apply. An agent that messages a role it hosts itself is refused: it is that role.
 
 `unassigned` means the role has never had an agent, or was hosted and un-hosted: whoever needs it does it themselves. When an agent messages a stopped agent, the CLI auto-escalates to the orchestrator with a `NEED` signal — the orchestrator decides whether to bring it back.

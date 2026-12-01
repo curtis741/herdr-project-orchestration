@@ -30,8 +30,12 @@
 #   be_self                                        this agent's own handle, comparable to the stored one (empty if unknown)
 #   be_self_workspace                              workspace id this agent lives in (empty if unknown)
 #   be_self_project                                project key recorded on this agent at spawn (empty if none; classic uses $HERDR_PROJECT)
-#   be_prompt <pane> <message> [--wait] [--until S]... [--timeout MS]
-#                                                  deliver a message, never clobbering a human draft
+#   be_prompt <pane> <message> [--from ROLE] [--wait] [--until S]... [--timeout MS]
+#                                                  deliver a message, never clobbering a human draft.
+#                                                  --from names the sending agent's role: the receiver must
+#                                                  see it as a from="" tag around the message. Classic wraps
+#                                                  it in <project from="ROLE">…</project>; hc's own <hc from>
+#                                                  envelope already does it (see backend/hc.sh).
 #   be_read <pane> <lines>                         recent unwrapped pane text
 #   be_session <pane>                              agent session id (empty if unknown)
 #   be_state <pane>                                working|idle|blocked|done|unknown; empty if unreachable
@@ -206,8 +210,8 @@ _be_q_launch() {
   return 0
 }
 
-# Deliver a prompt to an agent pane. Extra args (--wait, --until, --timeout) pass through
-# to `herdr agent prompt`.
+# Deliver a prompt to an agent pane. --from ROLE wraps it in <project from="ROLE">…</project>;
+# other args (--wait, --until, --timeout) pass through to `herdr agent prompt`.
 #   - fire-and-forget: a blocked target (or earlier queued messages for it, to keep order)
 #     queues the message and returns 0 at once with {"queued":true}.
 #   - --wait: waits for the unblock (and for earlier queued messages to drain) up to the
@@ -215,12 +219,13 @@ _be_q_launch() {
 #     containing "agent_blocked" so callers can classify it.
 be_prompt() {
   local pane="$1" message="$2"; shift 2
-  local pass=("$@") do_wait=false timeout_s=180 out rc
+  local pass=() do_wait=false timeout_s=180 out rc
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --wait)    do_wait=true; shift ;;
-      --timeout) timeout_s="$(( ($2 + 999) / 1000 ))"; shift 2 ;;
-      *) shift ;;
+      --from)    [[ -n "${2:-}" ]] && message="<project from=\"$2\">$message</project>"; shift 2 ;;
+      --wait)    do_wait=true; pass+=("$1"); shift ;;
+      --timeout) timeout_s="$(( ($2 + 999) / 1000 ))"; pass+=("$1" "$2"); shift 2 ;;
+      *) pass+=("$1"); shift ;;
     esac
   done
   local deadline=$(( SECONDS + timeout_s )) dir blocked

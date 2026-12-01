@@ -679,11 +679,8 @@ cmd_prompt() {
 
   log_signal "${caller:-unknown}" "$role" "$signal_type" "$message"
 
-  # Prefix with sender so the recipient can distinguish cross-agent messages from direct instructions
-  if [[ -n "$caller" ]]; then
-    message="FROM($caller): $message"
-  fi
-  # A host is told which of its roles this is for
+  # A host is told which of its roles this is for. The backend marks the sender
+  # (--from) so the recipient can tell peer messages from a human's instructions.
   message="$(to_prefix "$f" "$role")$message"
 
   # With --wait the backend prints its raw JSON result: noise in an agent's
@@ -691,7 +688,7 @@ cmd_prompt() {
   if [[ -n "$wait_flag" ]]; then
     local wait_out wait_rc=0
     # shellcheck disable=SC2086
-    wait_out=$(be_prompt "$pane" "$message" $wait_flag $timeout_flag 2>&1) || wait_rc=$?
+    wait_out=$(be_prompt "$pane" "$message" --from "$caller" $wait_flag $timeout_flag 2>&1) || wait_rc=$?
     if [[ $wait_rc -ne 0 ]]; then
       [[ -n "$wait_out" ]] && echo "$wait_out"
       return $wait_rc
@@ -699,7 +696,7 @@ cmd_prompt() {
     return 0
   fi
   # shellcheck disable=SC2086
-  be_prompt "$pane" "$message" $wait_flag $timeout_flag
+  be_prompt "$pane" "$message" --from "$caller" $wait_flag $timeout_flag
 }
 
 # Read the last N lines of real content from a pane. Fresh agent screens are
@@ -801,14 +798,11 @@ cmd_ask() {
 
   log_signal "${caller:-unknown}" "$role" "ASK" "$message"
 
-  if [[ -n "$caller" ]]; then
-    message="FROM($caller): $message"
-  fi
   message="$(to_prefix "$f" "$role")$message"
 
   # Send the prompt and wait for the agent to finish
   local prompt_result
-  prompt_result=$(be_prompt "$pane" "$message" --wait --timeout "$timeout" 2>&1)
+  prompt_result=$(be_prompt "$pane" "$message" --from "$caller" --wait --timeout "$timeout" 2>&1)
   local prompt_exit=$?
 
   if [[ $prompt_exit -ne 0 ]]; then
@@ -992,14 +986,10 @@ cmd_research() {
 
   refuse_self_hosted "$f" "$target" "$target_pane" || exit 1
 
-  local prefix="" callback=""
-  if [[ -n "$my_role" ]]; then
-    prefix="FROM($my_role): "
-    callback=" Reply with: project prompt $my_role '<your answer>'"
-  fi
-  prefix="$(to_prefix "$f" "$target")$prefix"
+  local callback=""
+  [[ -n "$my_role" ]] && callback=" Reply with: project prompt $my_role '<your answer>'"
 
-  be_prompt "$target_pane" "${prefix}RESEARCH — $question${callback}" >/dev/null
+  be_prompt "$target_pane" "$(to_prefix "$f" "$target")RESEARCH — $question${callback}" --from "$my_role" >/dev/null
   log_signal "${my_role:-unknown}" "$target" "RESEARCH" "$question"
   echo "sent to $target${my_role:+ (reply will come back to $my_role)}"
 }
@@ -1023,8 +1013,8 @@ cmd_punt() {
   refuse_self_hosted "$f" "$target" "$target_pane" || exit 1
 
   local from="${my_role:-an agent}"
-  be_prompt "$target_pane" "$(to_prefix "$f" "$target")FROM($from): PUNT — $problem
-You own this — $from is not waiting on an answer. Investigate, decide what should happen, and act (create a ticket, flag the orchestrator, or ask the user). Only message $from if the outcome changes their current ticket, and then in one line." >/dev/null
+  be_prompt "$target_pane" "$(to_prefix "$f" "$target")PUNT — $problem
+You own this — $from is not waiting on an answer. Investigate, decide what should happen, and act (create a ticket, flag the orchestrator, or ask the user). Only message $from if the outcome changes their current ticket, and then in one line." --from "$my_role" >/dev/null
   log_signal "$from" "$target" "PUNT" "$problem"
   echo "punted to $target — it owns this now; you'll only hear back if it affects your ticket"
 }
@@ -1188,7 +1178,7 @@ cmd_spinoff_done() {
     from_pane="$(read_pane "$f" "$from")"
     from_stopped=$(jq -r --arg r "$from" '.agents[$r].stopped // false' "$f")
     if [[ -n "$from_pane" && "$from_stopped" != "true" ]]; then
-      be_prompt "$from_pane" "$(to_prefix "$f" "$from")FROM($me): SPINOFF_DONE — \"$title\": $outcome" >/dev/null 2>&1 || true
+      be_prompt "$from_pane" "$(to_prefix "$f" "$from")SPINOFF_DONE — \"$title\": $outcome" --from "$me" >/dev/null 2>&1 || true
     fi
   fi
   log_signal "$me" "${from}" "SPINOFF_DONE" "$title: $outcome"

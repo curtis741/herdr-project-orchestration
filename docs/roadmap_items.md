@@ -15,7 +15,7 @@ Input hopper for the next dogfood run. The researcher reads this plus any `~/.he
 - Target "next wave" not specific wave numbers — researcher doesn't always know what wave is current
 - Need a "task list locked" boundary — stop adding tasks indefinitely. Research phase ends, new ideas go to backlog
 - Findings route to orchestrator + librarian only — workers get answers to their specific questions, not full research dumps
-- FROM() prefix doubling — don't manually type what the CLI adds
+- Sender tag doubling — don't manually type a `from` tag or `FROM(…)` the CLI or hc already adds
 
 ### Task scoping
 - DOG-202 (researcher redesign) was too big — should split durable artifact from lifecycle changes
