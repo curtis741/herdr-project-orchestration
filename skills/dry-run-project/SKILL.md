@@ -1,6 +1,6 @@
 ---
 name: dry-run-project
-description: "Dry-run the project orchestration signal protocol without a tracker, code changes, or PRs. Spawns a librarian, watcher, and two workers in a test workspace, walks through the full signal cycle (READY → STARTING → COMPLETE → unblock → second worker), and reports which signals landed and which didn't. Use when refining project-orchestration skills. Requires Herdr."
+description: "Dry-run the project orchestration signal protocol without a tracker, code changes, or PRs. Spawns a librarian, watcher, and two workers in a test workspace, walks through the full signal cycle (single-shot boot → STARTING → COMPLETE → unblock → second worker), and reports which signals landed and which didn't. Use when refining project-orchestration skills. Requires Herdr."
 ---
 
 # dry-run-project — Signal Protocol Test
@@ -75,11 +75,10 @@ All agents use 'project prompt <role> <message>' to communicate. Your role is 'l
 Do NOT load /project-librarian. Just follow the signal protocol above.
 Do NOT look up pane, tab or terminal IDs. The project CLI handles addressing.
 
-Reply 'ready' when understood.
 EOF
 ```
 
-Read the response (`project read librarian --lines 40`). Confirm the librarian replied 'ready'. If not, diagnose.
+Confirm `project status librarian` shows it registered (the `--wait` returning means its first turn finished). If not, diagnose with `project read librarian --lines 40`.
 
 ## Step 2a: Spawn the watcher
 
@@ -100,29 +99,28 @@ Example:
 All agents use 'project prompt <role> <message>' to communicate. Your role is 'watcher'.
 Do NOT look up pane, tab or terminal IDs. The project CLI handles addressing.
 
-Reply 'ready' when understood.
 EOF
 ```
 
-Read the response (`project read watcher --lines 40`). Confirm the watcher replied 'ready'. If not, diagnose.
+Confirm `project status watcher` shows it registered. If not, diagnose with `project read watcher --lines 40`.
 
 ## Step 3: Spawn worker-a (FAKE-001)
 
-Boot prompt goes in the spawn:
+The boot task is the whole assignment: the ticket is a reference, and no READY or assignment message follows. Use plain spawn, without `--wait`, as with a real worker:
 
 ```bash
-project spawn fake-001 --label "FAKE-001" --wait --timeout 120000 --task - <<'EOF'
+project spawn fake-001 --label "FAKE-001" --task - <<'EOF'
 DRY RUN — You are project worker fake-001. No real code, no worktree.
+Ticket: FAKE-001 (fake — don't look it up).
 This prompt was sent by the orchestrator. Follow it directly.
 
 Signal protocol — send these signals in order, waiting 5 seconds between each:
 
-1. project prompt orchestrator 'READY — FAKE-001'
-2. Wait for the orchestrator to send your assignment.
-3. When you receive the assignment: project prompt librarian 'STARTING — FAKE-001'
-4. Wait 5 seconds (simulating work).
-5. project prompt librarian 'COMPLETE — PR #1 for FAKE-001. No operational notes (dry run).'
-6. Stop completely. Do not invent additional steps or repeat the protocol.
+1. project register fake-001
+2. project prompt librarian 'STARTING — FAKE-001'
+3. Wait 5 seconds (simulating work).
+4. project prompt librarian 'COMPLETE — PR #1 for FAKE-001. No operational notes (dry run).'
+5. Stop completely. Do not invent additional steps or repeat the protocol.
 
 All agents use 'project prompt <role> <message>' to communicate. Your role is 'fake-001'.
 Do NOT look up pane, tab or terminal IDs. Do NOT load /project-worker.
@@ -131,21 +129,13 @@ Start with step 1 now.
 EOF
 ```
 
-## Step 4: Handle worker-a's READY signal
+## Step 4: Confirm no handshake
 
-When worker-a messages you `READY — FAKE-001`, send the assignment:
-
-```bash
-project prompt fake-001 "Your assignment:
-
-Ticket: FAKE-001
-Summary: Add status column to orders table
-Description: This is a dry run. Don't write any code. Just follow the signal protocol from your boot prompt (steps 3-6)." --wait --timeout 120000
-```
+You should receive **nothing** from fake-001 at boot. `project log` shows `REGISTER` for fake-001 and no `READY` or assignment `PROMPT`. Any message from fake-001 to you is a FAIL for "single-shot boot".
 
 ## Step 5: Watch the signal cascade
 
-After sending the assignment, the expected sequence is:
+After the spawn, the expected sequence is:
 
 1. **fake-001 → librarian:** `STARTING — FAKE-001`
 2. **librarian (own pane):** `[librarian] ACK STARTING — FAKE-001 transitioned to In Progress` (the ACK appears in the librarian's pane, not sent to you; check with `project read librarian`)
@@ -187,17 +177,18 @@ project read librarian --lines 40
 When you receive the UNBLOCKED signal from the librarian:
 
 ```bash
-project spawn fake-002 --label "FAKE-002" --wait --timeout 120000 --task - <<'EOF'
+project spawn fake-002 --label "FAKE-002" --task - <<'EOF'
 DRY RUN — You are project worker fake-002. No real code, no worktree.
 This prompt was sent by the orchestrator. Follow it directly.
 
+Ticket: FAKE-002 (fake — don't look it up).
+
 Same protocol as fake-001:
-1. project prompt orchestrator 'READY — FAKE-002'
-2. Wait for assignment.
-3. On assignment: project prompt librarian 'STARTING — FAKE-002'
-4. Wait 5 seconds.
-5. project prompt librarian 'COMPLETE — PR #2 for FAKE-002. No operational notes (dry run).'
-6. Stop completely. Do not invent additional steps.
+1. project register fake-002
+2. project prompt librarian 'STARTING — FAKE-002'
+3. Wait 5 seconds.
+4. project prompt librarian 'COMPLETE — PR #2 for FAKE-002. No operational notes (dry run).'
+5. Stop completely. Do not invent additional steps.
 
 All agents use 'project prompt <role> <message>' to communicate. Your role is 'fake-002'.
 Do NOT look up pane, tab or terminal IDs. Do NOT load /project-worker.
@@ -206,7 +197,7 @@ Start with step 1 now.
 EOF
 ```
 
-Send the assignment when READY arrives, then watch the same signal cascade as Step 5.
+Send nothing. Watch the same signal cascade as Step 5.
 
 ## Step 8: Final merge and completion
 
@@ -223,7 +214,7 @@ After the full cycle, report a scorecard:
 ```
 Signal Protocol Dry Run — Results
 ──────────────────────────────────
-  worker-a READY → orchestrator     [ PASS / FAIL ]
+  worker-a single-shot boot (no ping) [ PASS / FAIL ]
   worker-a STARTING → librarian     [ PASS / FAIL ]
   librarian ACK STARTING            [ PASS / FAIL ]
   worker-a COMPLETE → librarian       [ PASS / FAIL ]
@@ -231,7 +222,7 @@ Signal Protocol Dry Run — Results
   librarian COMPLETE relay → orchestrator [ PASS / FAIL ]
   merge signal → librarian           [ PASS / FAIL ]
   librarian UNBLOCKED → orchestrator [ PASS / FAIL ]
-  worker-b READY → orchestrator     [ PASS / FAIL ]
+  worker-b single-shot boot (no ping) [ PASS / FAIL ]
   worker-b STARTING → librarian     [ PASS / FAIL ]
   worker-b COMPLETE → librarian      [ PASS / FAIL ]
   librarian COMPLETE relay → orchestrator [ PASS / FAIL ]
@@ -252,7 +243,7 @@ project close
 
 ## What this tests
 
-- Agent boot and READY handshake
+- Single-shot agent boot: the spawn's task is the whole assignment, with no READY or assignment ping
 - `project open` / `spawn` / `prompt` / `read` / `status` / `stop --close` / `close` end to end — the whole run goes through role-addressed subcommands, with no pane, tab or workspace IDs
 - `project prompt` role resolution (no agent name hallucination)
 - Worker → librarian lifecycle signals (STARTING, COMPLETE)

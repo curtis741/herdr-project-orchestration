@@ -41,7 +41,7 @@ There's no epic description. The goal is the text after the key in `/start-proje
 ## Per role
 
 **Orchestrator**
-- Step 1 reads `$(project dir)/tasks/` instead of the tracker. No task files yet means no tasks: take the no-tasks path (promote the researcher now) and put the goal in its payload instead of an epic.
+- Step 1 reads `$(project dir)/tasks/` instead of the tracker. No task files yet means no tasks: take the no-tasks path (promote the researcher now) and put the goal in its handoff file instead of an epic.
 - When confirming the plan of a ticketless project, offer once: "Stay ticketless, or create an epic and tickets in the tracker now?" If the user picks the tracker, have the researcher create them from the task files, then continue in normal mode with the new epic key. The project key doesn't change.
 - Recovery reads task statuses from the files instead of the tracker.
 

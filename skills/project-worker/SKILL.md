@@ -15,7 +15,7 @@ Two commands for agent communication:
 - **`project ask <role> <question>`** — ask a question, get the reply printed to stdout (librarian queries, dependency lookups)
 - **`project research` / `project punt`** — researcher requests; see § Asking for help
 
-Your boot prompt tells you your role name (e.g. `alpha`, `bravo`). Other roles you can always reach: `orchestrator`, `librarian`, `researcher`. The orchestrator's assignment tells you about other workers when relevant.
+Your boot prompt is your whole assignment: your role name (e.g. `alpha`, `bravo`), your worktree, and your task as a reference: `Ticket: <key>` (read it from the tracker) or `Task: <path>` (a task file in the project dir). It may add `Depends on:`, `Fast-path.` or `Context: <path>`. Nothing else follows it, so don't wait for a message. Other roles you can always reach: `orchestrator`, `librarian`, `researcher`. A tester (`tester-<ticket-key>`) may message you with findings on API work.
 
 ## Spinoff mode
 
@@ -38,8 +38,8 @@ Your boot prompt told you which worktree directory. The orchestrator created it 
 
 1. `cd .worktrees/<ticket>/`
 2. Verify: `pwd && git branch --show-current` — the branch should match the ticket key (lowercase).
-3. `project register <your-role>` — this writes you into the state file and signals the orchestrator you're ready.
-4. **Stop and wait** for the orchestrator to send your assignment.
+3. `project register <your-role>` — this records your terminal and session. It sends no signal.
+4. Go straight on to Step 1.
 
 If the cd fails or the branch is wrong, message the orchestrator with `BLOCKED — worktree not set up correctly` and wait.
 
@@ -47,7 +47,7 @@ All subsequent work happens in the worktree directory. Don't cd back to the repo
 
 ## Step 1: Understand your assignment
 
-The orchestrator sends your assignment after you report READY. It includes a ticket key, summary, and description. If any of these are missing, read the ticket from the tracker.
+Read your task from the reference in your boot prompt: the ticket from the tracker, or the task file at the path given. Read any `Context:` file too. For a `Depends on:` ticket you need details of, `project ask librarian` what it changed. Don't ask the orchestrator for the description; it doesn't have it.
 
 **No tracker?** If `project name` starts with `work-` or `dog-`, read `~/.claude/skills/start-project/task-files.md` (Worker section) and follow it wherever this file says tracker, ticket or epic.
 
@@ -164,9 +164,9 @@ The worktree is your workspace; branches come and go within it. Don't remove the
 
 ## Step 8: Test brief (API / parity work only)
 
-If your ticket implements or migrates an API endpoint, output a structured test brief before signaling completion. This lets the orchestrator spawn an independent tester agent with fresh context — testers catch bugs the implementer misses because they have no implementation assumptions.
+If your ticket implements or migrates an API endpoint, write a structured test brief before signaling completion. This lets the orchestrator spawn an independent tester agent with fresh context — testers catch bugs the implementer misses because they have no implementation assumptions.
 
-Include in your PR description or as a message to the orchestrator:
+Write it to `$(project dir)/briefs/<ticket-key>-test.md`. Its path goes in your COMPLETE signal, and the tester reads it from there. Never paste the brief into a signal:
 
 ```
 TEST BRIEF — APP-XXXX
@@ -204,10 +204,10 @@ Two signals, sent to the **librarian only**:
 
 ### COMPLETE (always)
 
-After the PR is open, signal the librarian. Include operational notes (what you learned beyond the diff) and the test brief if applicable.
+After the PR is open, signal the librarian. Include operational notes (what you learned beyond the diff) and the test brief path if applicable.
 
 ```bash
-project prompt librarian "COMPLETE — PR #<number> for <ticket-key>. <operational notes: migration timing, environment quirks, fragile steps>. Test brief: <if applicable, otherwise omit>"
+project prompt librarian "COMPLETE — PR #<number> for <ticket-key>. <operational notes: migration timing, environment quirks, fragile steps>. Test brief: <path, if applicable, otherwise omit>"
 ```
 
 The librarian transitions the ticket to In Code Review, starts CI watching (when the watcher has its own agent; otherwise see § Asking for help, CI is failing), and relays to the orchestrator. Don't signal the orchestrator directly.
@@ -224,7 +224,7 @@ project prompt librarian "DONE — <ticket-key> verified. <what you verified and
 
 Most tickets don't need this — `COMPLETE` is the last signal for typical implementation work. Only send `DONE` when you've done post-merge acceptance work that the CI/merge flow can't cover.
 
-The orchestrator may prompt you with the next ticket if you're part of a sequential chain.
+The orchestrator may send you the next ticket key if you're part of a sequential chain. Reset your branch as it says, then go back to Step 1.
 
 ## Asking for help
 
@@ -235,8 +235,8 @@ Use `project prompt <role> <message>` to message any agent directly — don't ju
 - **"I think we have a problem here"** — something looks wrong or missing but isn't yours to solve (a gap in another system, a missing upstream dependency, a suspected bug outside your ticket): `project punt "<problem + what you saw>"`. The researcher owns it from there — it investigates and acts (ticket, orchestrator, user). Nothing comes back to you unless it changes your ticket. Don't relay its findings to the user yourself.
 - **Blocked on a decision:** `project prompt orchestrator "BLOCKED — <reason>"` — it escalates to the user.
 - **CI is failing:** Run `project status watcher`. If it says `unassigned`, the watcher has no agent yet: watch your own PR's CI after `COMPLETE` (check periodically, e.g. with `ScheduleWakeup`) and fix failures yourself. Once the watcher has its own agent, it monitors your PRs and reports failures to you directly. Fix, push, and it rechecks. Either way, if you notice a failure no one reported, fix and push.
-- **Related work you discover:** Use judgment based on PR blast radius. A small fix that unblocks your ticket (adding a gem, fixing a broken helper) — just do it, mention it in the PR. A separate unit of work that would double the diff (moving controllers, refactoring a shared service) — `project prompt orchestrator "SCOPE — <explanation>"` and let it route the work to a follow-up ticket or another worker.
-- **A scoped problem outside your ticket that just needs fixing** (you know what's wrong and roughly where, and it isn't worth a ticket): spin it off instead of carrying it. See § Spinning off a fix.
+- **Related work you discover:** Use judgment based on PR blast radius. A small fix that unblocks your ticket (adding a gem, fixing a broken helper) — just do it, mention it in the PR. A separate unit of work that changes the project plan (moving controllers, refactoring a shared service, work other tickets will depend on) — `project prompt orchestrator "SCOPE — <one line>"` and let it route the work to a follow-up ticket or another worker. Write longer reasoning to a file in `$(project dir)` and send the path instead.
+- **A scoped problem outside your ticket that just needs fixing** (you know what's wrong and roughly where, and it isn't worth a ticket), **even in another repo** (`--repo <path>`): spin it off instead of carrying it. It doesn't go through the orchestrator. See § Spinning off a fix.
 
 ## Spinning off a fix
 

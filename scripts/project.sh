@@ -121,7 +121,7 @@ Commands:
   promote <role> [spawn options] --task-file PATH
                                    Give a hosted role its own agent; the host is never stopped
   rename <role> <label>            Rename a role's tab
-  register <role>                   Register this agent and signal READY to orchestrator
+  register <role>                   Register this agent (records pane + session; sends no signal)
   stop <role> [--close]            Stop an agent (preserves session ID); --close also closes its pane.
                                    A hosted role is just un-hosted (unassigned); the host is never stopped or closed
   next-worker                      Print the next unused worker name (NATO alphabet, then alpha2...)
@@ -476,17 +476,9 @@ cmd_register() {
   # The orchestrator hosts the support roles that have no agent of their own
   [[ "$role" == "orchestrator" ]] && _host_defaults "$f" orchestrator "$pane_id"
 
-  # Signal the orchestrator that this agent is ready (unless we ARE the orchestrator)
-  local is_spinoff
-  is_spinoff=$(jq -r --arg role "$role" '.agents[$role].spinoff != null' "$f")
-  if [[ "$role" != "orchestrator" && "$is_spinoff" != "true" ]]; then
-    local orch_pane
-    orch_pane="$(read_pane "$f" "orchestrator")"
-    if [[ -n "$orch_pane" ]]; then
-      be_prompt "$orch_pane" "READY — $role" 2>/dev/null || true
-      log_signal "$role" "orchestrator" "READY" "$role registered"
-    fi
-  fi
+  # No READY ping: every agent's boot task is its whole job (task by reference), so
+  # nobody waits for a handshake. The orchestrator sees the agent via status/roster.
+  log_signal "$role" "-" "REGISTER" "$role registered"
 
   echo "registered: $role → $pane_id"
 }
@@ -1701,13 +1693,13 @@ cmd_observe() {
   local lf
   lf="$(signals_file)"
   if [[ -f "$lf" ]]; then
-    # Show only substantive signals (skip READY, ASSIGN, ASK which are routine)
+    # Show only substantive signals (skip REGISTER, READY, ASSIGN, ASK which are routine)
     local shown=0
     local blocked_entries=""
     tac "$lf" | while IFS=$'\t' read -r ts sender receiver sig_type payload; do
       [[ "$ts" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]] || continue
       case "$sig_type" in
-        READY|ASSIGN|ASK|"") continue ;;
+        REGISTER|READY|ASSIGN|ASK|"") continue ;;
       esac
       [[ $shown -ge 15 ]] && break
       shown=$((shown + 1))
@@ -2483,12 +2475,12 @@ cmd_recycle() {
   cmd_spawn "$role" --takeover --cwd "$cwd" --label "$label" --title "$title" --wait --timeout 60000 --task - <<EOF
 ${original:+$original
 
-}You are taking over as $role after a recycle. Before waiting for anything:
+}You are taking over as $role after a recycle. Before following the task above, do these first:
 1. Run: project register $role
 2. Read $distill — your predecessor's state. Trust it; don't re-verify everything against the tracker or GitHub (that refills your context immediately). Check a specific item only when you act on it.
 3. Your predecessor is still live as $role@prev. If anything in the distill file is unclear, ask it directly: project ask $role@prev '<question>'.
 4. When you have no more questions (or none at all), run: project retire $role
-5. Continue the work.
+5. Continue from where the distill file says. Skip steps your predecessor already did (no second STARTING, no re-reading what the distill covers).
 EOF
   echo "recycled: $role — the successor retires the predecessor after reading $distill"
 }

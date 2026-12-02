@@ -113,10 +113,10 @@ Workers send `COMPLETE` only to you — you are the single routing point. When y
 project prompt watcher "WATCH — PR #N for APP-XXXX, report failures to <worker-role>"
 ```
 
-4. Relay a compact summary to the orchestrator. Include the test brief if the worker provided one:
+4. Relay a compact summary to the orchestrator. Include the test brief path if the worker gave one (pass the path along; don't open the brief):
 
 ```bash
-project prompt orchestrator "COMPLETE — PR #N for APP-XXXX. Test brief: <if worker included one, otherwise omit>"
+project prompt orchestrator "COMPLETE — PR #N for APP-XXXX. Test brief: <path, if the worker gave one, otherwise omit>"
 ```
 
 For follow-up PRs (worker sends another `COMPLETE` with a new PR number), repeat the same steps — the watcher adds the new PR to its watch list.

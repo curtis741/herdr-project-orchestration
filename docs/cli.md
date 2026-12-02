@@ -10,7 +10,7 @@ Create a project state file. Prints `export HERDR_PROJECT=<name>` — wrap in `e
 
 ### `project register <role>`
 
-Register this agent and signal READY to the orchestrator. Pane ID and session ID are auto-detected. Pass explicit IDs only for crash recovery (`project register <role> <pane-id> [session-id]`).
+Register this agent: records its terminal and session in the state file. Sends no signal (the boot task is the whole assignment, so nobody waits for READY). Pane ID and session ID are auto-detected. Pass explicit IDs only for crash recovery (`project register <role> <pane-id> [session-id]`).
 
 ### `project stop <role>`
 

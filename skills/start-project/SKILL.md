@@ -111,19 +111,21 @@ Three commands, each with different blocking behavior:
 
 | Command | Blocks? | Use for |
 |---------|---------|---------|
-| `project prompt <role> <msg>` | No | Task assignments, merge notifications, lifecycle signals — anything where you don't need the response to proceed |
-| `project prompt --wait <role> <msg>` | Yes, until response or timeout | Boot prompts where you need READY confirmation before sending the assignment |
+| `project prompt <role> <msg>` | No | Next-ticket references (chain reuse), merge notifications, lifecycle signals — anything where you don't need the response to proceed |
+| `project prompt --wait <role> <msg>` | Yes, until response or timeout | Short steps you must see finish before your next one (e.g. the librarian ingesting a merge) |
 | `project ask <role> <question>` | Yes, returns answer to stdout | Questions where you need the answer to make a decision |
 
 **Stay responsive.** The orchestrator must be available for incoming signals, user messages, and status checks at all times. Every `--wait` or `ask` blocks your context until the target responds or the timeout expires — use them only when you genuinely can't proceed without the response.
 
-- **Boot prompts** use `--wait` because the assignment must not arrive before the agent is listening. These are short waits (READY comes in seconds).
-- **Assignments and lifecycle signals** use plain `prompt` — the worker signals back (STARTING, COMPLETE, BLOCKED) when it has something to report.
+- **Boot tasks are the whole job.** Every spawn or promote carries the agent's complete first task in `--task`, as a ticket key or file path rather than pasted text. There's no READY handshake and no separate assignment message. See § Briefing by reference.
+- **Lifecycle signals** use plain `prompt` — the worker signals back (STARTING, COMPLETE, BLOCKED) when it has something to report.
 - **Librarian/researcher queries** use `ask` when you need the answer to choose the next action (worker reuse, unblock decisions). Only for a role that has its own agent; for one you host, answer from what you hold.
 
-**Anti-pattern: blocking on worker execution.** Never `--wait` on a worker assignment. The worker may take 10+ minutes to implement its ticket — during that time you can't respond to other workers, the user, or the librarian. Send the assignment with plain `prompt` and move on to the next worker or back to monitoring.
+**Anti-pattern: blocking on worker execution.** Never `--wait` on a worker assignment. The worker may take 10+ minutes to implement its ticket — during that time you can't respond to other workers, the user, or the librarian. Spawn it and move on to the next worker or back to monitoring.
 
-`--wait` on a promoted role's boot and payload is fine — it's short, sequential initialization.
+### Briefing by reference
+
+You route work. You don't need to know what's in it. Whoever has the context writes it down once: the ticket, a task file (`$(project dir)/tasks/`), a handoff, or a test brief. You pass along the key or path. Never paste a ticket description, brief or handoff into a prompt, and don't read one just to forward it. Text that goes through you stays in your context. If a boot task would need more than a few lines of context, put it in a file under `$(project dir)` and pass the path.
 
 ### Roles start hosted
 
@@ -149,84 +151,33 @@ Ask with `AskUserQuestion`: one role, the trigger in one line, options **Promote
 
 On yes:
 
-1. **Write the handoff** to `$(project dir)/<role>.handoff.md`: what you know *as that role*, kept apart from your orchestrator state. Librarian: ticket states, merged-PR summaries, DAG. Watcher: PRs on the watch list, last CI state. Researcher: findings so far, open questions (research.md already holds the durable part; point to it). Link instead of restating.
-2. **Promote** with a boot task that points at the file (below). The watcher isn't hosted, so there's nothing to promote: assign it with `project spawn watcher …` (same boot task), and make its handoff the open PRs and the workers' roles; tell workers they can stop watching their own CI. Your terminal is never closed and you keep hosting the other roles. Promotion isn't undone automatically.
-3. When the role reports READY, send its payload (below).
-4. **Stop acting as that role.** Its messages now go to the new agent; drop what you carried for it from your context.
+1. **Write the handoff** to `$(project dir)/<role>.handoff.md`. It is the role's whole assignment (§ Handoff contents): what you know *as that role*, kept apart from your orchestrator state. Link instead of restating.
+2. **Promote** with a boot task that points at the file (below). The watcher isn't hosted, so there's nothing to promote: assign it with `project spawn watcher …` (same boot task), and make its handoff the open PRs and the workers' roles. Don't message the workers: they check `project status watcher` themselves and stop watching their own CI once it's assigned. Your terminal is never closed and you keep hosting the other roles. Promotion isn't undone automatically.
+3. **Stop acting as that role.** Its messages now go to the new agent; drop what you carried for it from your context.
 
 Each `project promote` takes the same options as `project spawn`. The boot task:
 
 ```bash
-project promote <role> --cwd "$PWD" --label <role> --title <role> --wait --timeout 60000 --task - <<EOF
-Project <role>.
+project promote <role> --cwd "$PWD" --label <role> --title <role> --task - <<EOF
+Project <role> for <epic-key>.
 
 All agents use 'project prompt <role> <message>' to communicate. Your role is '<role>'.
 
-Boot sequence:
 1. Run: project register <role>
-2. Read $(project dir)/<role>.handoff.md — what the orchestrator knew as <role> before you. Trust it; don't re-verify it against the tracker or GitHub.
-3. Wait for your assignment.
+2. Read $(project dir)/<role>.handoff.md — your assignment and what the orchestrator knew as <role> before you. Trust it; don't re-verify it against the tracker or GitHub.
+3. Read ~/.claude/skills/start-project/<role>.md and follow it. Start now.
 EOF
 ```
 
-(For an immediate researcher on an epic with no tasks there's no handoff: drop step 2 and put the epic in the payload.)
+An immediate researcher on an epic with no tasks still gets a handoff file. It holds only the assignment part below.
 
-### Librarian payload
+### Handoff contents
 
-```bash
-project prompt librarian "Your assignment:
+Start each handoff with the assignment, then what you know as that role.
 
-Epic: APP-XXXX
-Summary: <epic summary>
-
-Dependency DAG:
-  APP-1001, APP-1002 (wave 1, no blockers)
-  APP-1003 (wave 2, blocked by APP-1001)
-  APP-1004 (wave 3, blocked by APP-1003)
-
-Handoff: $(project dir)/librarian.handoff.md (read it first).
-
-Your role is defined in ~/.claude/skills/start-project/librarian.md — read it now and follow it." --wait --timeout 120000
-```
-
-### Watcher payload
-
-The watcher monitors CI on all worker PRs and reports failures directly to workers. Long-lived, one per project.
-
-```bash
-project prompt watcher "Your assignment:
-
-Epic: APP-XXXX
-Repo: <owner/repo>
-
-Handoff: $(project dir)/watcher.handoff.md (read it first).
-
-Your role is defined in ~/.claude/skills/start-project/watcher.md — read it now and follow it." --wait --timeout 60000
-```
-
-### Researcher payload
-
-Include the research.md path and whether to start with discovery or resume from existing findings:
-
-```bash
-project prompt researcher "Your assignment:
-
-Epic: APP-XXXX
-Summary: <epic summary>
-
-Research artifact: ~/.herdr/projects/<project-name>/research.md
-
-Open questions to investigate:
-<list open discovery questions from the epic description or spike comments>
-
-Phase: discovery (no prior research.md exists)
-
-Handoff: $(project dir)/researcher.handoff.md (read it first; none for an epic with no tasks).
-
-Your role is defined in ~/.claude/skills/start-project/researcher.md — read it now and follow it." --wait --timeout 120000
-```
-
-If research.md already exists, use `Research artifact: … (exists — load it)` and `Phase: ongoing (resume from existing research.md)`.
+- **Librarian:** epic key and one-line summary; the dependency DAG (one line per ticket: key, wave, blockers); ticket states; merged-PR summaries; open PRs.
+- **Watcher:** repo (`owner/repo`); open PRs with the worker role for each; last CI state.
+- **Researcher:** epic key and one-line summary; `Research artifact: $(project dir)/research.md` plus `exists — load it` / `Phase: ongoing`, or `Phase: discovery`; the open questions to investigate (keys or one line each, not copied ticket text); findings so far that aren't in research.md.
 
 ### Restart a promoted researcher
 
@@ -234,18 +185,17 @@ When its context is degraded (slow responses, losing track of findings, deep in 
 
 ```bash
 project stop researcher --close
-project spawn researcher --cwd "$PWD" --label researcher --title researcher --wait --timeout 60000 --task - <<'EOF'
-Project researcher.
+project spawn researcher --cwd "$PWD" --label researcher --title researcher --task - <<EOF
+Project researcher for <epic-key>. Phase: ongoing — resume from $(project dir)/research.md.
 
 All agents use 'project prompt <role> <message>' to communicate. Your role is 'researcher'.
 
-Boot sequence:
 1. Run: project register researcher
-2. Wait for your assignment.
+2. Read ~/.claude/skills/start-project/researcher.md and follow it. Start now.
 EOF
 ```
 
-Then send the researcher payload with the `Phase: ongoing` form. Don't use `--resume` for a degraded researcher — the point of restarting is to shed the bloated context.
+The boot task is the whole restart. No payload follows. Don't use `--resume` for a degraded researcher — the point of restarting is to shed the bloated context.
 
 ## Step 3a: Clean up stale worktrees
 
@@ -279,45 +229,28 @@ worker_name=$(project next-worker)
 
 This returns NATO phonetic names in order: alpha, bravo, charlie, etc., wrapping to alpha2 after zulu. Names are never reused within a project.
 
-The spawn itself is in 4c, because the boot prompt is the spawn's first task. `--label` is the tab label and `--title` the session name shown in the terminal title. `<focus>` is 2–4 words from the ticket summary describing what this worker is doing (e.g. `charlie — widget column backfill`), so the user can tell workers apart at a glance. Reuse the same name whenever you restart or resume this worker.
+The spawn itself is in 4c. `--label` is the tab label and `--title` the session name shown in the terminal title. `<focus>` is 2–4 words from the ticket summary describing what this worker is doing (e.g. `charlie — widget column backfill`), so the user can tell workers apart at a glance. Reuse the same name whenever you restart or resume this worker.
 
 The Claude session starts scoped to `<repo_path>` — it shares memory, `/resume`, and session list with the primary checkout.
 
-### 4c. Spawn and boot the worker
+### 4c. Spawn the worker
 
-Spawn the worker with a minimal boot prompt as its first task. The worker cds into its worktree, registers itself (which writes the state file and signals READY to you), then waits for assignment. Then record the ticket:
+The boot task is the worker's whole assignment. It names the ticket (or task file) and the worker reads the details itself, so nothing follows the spawn. You don't read the ticket description, paste it, or wait for READY:
 
 ```bash
-project spawn "$worker_name" --cwd <repo_path> --label "$worker_name — <ticket-key>" --title "$worker_name — <focus>" --wait --timeout 60000 --task - <<EOF
-<ticket-summary> — worker $worker_name.
-Your worktree is at .worktrees/<ticket-key-lowercase>/.
+project spawn "$worker_name" --cwd <repo_path> --label "$worker_name — <ticket-key>" --title "$worker_name — <focus>" --task - <<EOF
+$worker_name — <focus>. Your role is '$worker_name'.
+Ticket: <ticket-key>
+Worktree: .worktrees/<ticket-key-lowercase>/
+Depends on: <merged ticket keys, or 'none'> — ask the librarian what they changed if you need it.
+<optional, only when set: Fast-path. / Context: $(project dir)/<file>.md>
 
-All agents use 'project prompt <role> <message>' to communicate. Your role is '$worker_name'.
-
-Boot sequence:
-1. cd .worktrees/<ticket-key-lowercase>/
-2. Run: pwd && git branch --show-current
-3. Run: project register $worker_name
-4. Wait for your assignment.
+Run /project-worker and start.
 EOF
 project assign "$worker_name" <ticket-key>
 ```
 
-### 4d. Send the assignment
-
-When the worker reports READY, send the ticket details:
-
-```bash
-project prompt $worker_name "Your assignment:
-
-Ticket: <ticket-key>
-Summary: <ticket summary>
-Description: <ticket description>
-
-Dependencies: <list any prior tickets this depends on, or 'none'>
-
-Run /project-worker to load your skill. It will guide you through implementation."
-```
+Without a tracker, replace the `Ticket:` line with `Task: $(project dir)/tasks/<task-id>.md`. Keep `Context:` for things only you or the librarian know that the ticket doesn't say. Write them to a file. Don't inline them.
 
 **Limit concurrency.** Start at most 3 workers simultaneously. Additional wave-1 tickets queue behind them — start the next queued ticket when a running worker completes.
 
@@ -331,9 +264,9 @@ project status
 
 Once the librarian has its own agent it relays `COMPLETE`/`DONE` to you in compact form. Until then the worker's signal arrives as `[to librarian] …` and you handle it as the librarian (its **When hosted** section); the relay is your own step. When a `COMPLETE` for a worker is relayed or handled this way (or the worker reaches `idle`):
 
-1. Verify a draft PR was opened (check via GitHub MCP)
+1. Verify a draft PR was opened
 2. Notify the user: `[start-project] APP-1001 — PR #XXXX opened`
-3. **If the librarian's relay includes a test brief** (API or parity migration work), spawn a tester — see Step 5a
+3. **If the librarian's relay includes a test brief path** (API or parity migration work), spawn a tester — see Step 5a
 
 CI: once the watcher has its own agent it handles monitoring (the librarian tells it to watch each PR). While `project status watcher` says `unassigned`, each worker watches its own PR's CI. Either way you don't manage CI checks.
 
@@ -385,34 +318,23 @@ Either command leaves running any agent that times out or is stuck on a permissi
 
 ## Step 5a: Spawn tester (API / parity work only)
 
-When a worker's DONE signal includes a test brief, spawn an independent tester agent. The tester and worker talk directly — you just set up the introduction.
+When a COMPLETE relay includes a test brief path, spawn an independent tester agent. The tester and worker talk directly — you just set up the introduction.
 
-The tester needs to cd into the worker's worktree to test against the worker's branch. The boot prompt is the spawn's first task:
+The tester needs to cd into the worker's worktree to test against the worker's branch. The boot task points at the brief, so you don't open it:
 
 ```bash
-project spawn tester-<ticket-key> --cwd <repo_path> --label "tester-<ticket-key>" --title "tester-<ticket-key> — <focus>" --wait --timeout 60000 --task - <<'EOF'
-You are an independent API tester for <ticket-key>.
+project spawn tester-<ticket-key> --cwd <repo_path> --label "tester-<ticket-key>" --title "tester-<ticket-key> — <focus>" --task - <<'EOF'
+Independent API tester for <ticket-key>. Your role is 'tester-<ticket-key>'.
+Worker: '<worker-role>'. Message it directly with findings (project prompt <worker-role> ...); it fixes and tells you when to re-verify.
 
-Boot:
-1. cd .worktrees/<ticket-key-lowercase>/ && pwd && git branch --show-current
+1. cd .worktrees/<ticket-key-lowercase>/ && git branch --show-current
 2. project register tester-<ticket-key>
-
-<paste the worker's test brief here>
-
-All agents use 'project prompt <role> <message>' to communicate. Your role is 'tester-<ticket-key>'.
-The worker's role is '<ticket-key-lowercase>'.
-
-Run /project-tester to load your skill.
-
-Reply 'ready' when understood.
+3. Read your test brief: <path from the relay>. It is your whole spec; nothing else will be sent.
+4. Test like a real consumer, with no implementation assumptions. Follow the repo's testing guidance (CLAUDE.md), or a testing skill if you have one. When all blocking findings are resolved (or you're stuck): project prompt orchestrator '<one line>'.
 EOF
 ```
 
-Tell the worker about the tester:
-
-```bash
-project prompt <ticket-key-lowercase> "A tester agent (role 'tester-<ticket-key>') is testing your endpoint. It will message you directly with findings. Fix blocking issues and tell it when to re-verify."
-```
+Don't send the worker a separate intro. Its skill already says a tester may message it, and the tester's first finding introduces it.
 
 The tester and worker handle the fix-verify cycle between themselves. The tester messages you when all blocking findings are resolved (or if it's stuck).
 
@@ -465,14 +387,10 @@ Track the new assignment, update its label, and reset the branch:
 ```bash
 project assign <worker-name> <new-ticket-key>
 project rename <worker-name> "<worker-name> — <new-ticket-key>"
-project prompt <worker-name> "Next ticket in chain. Reset your worktree:
-git checkout -b <new-branch> origin/main
-
-Your assignment:
-Ticket: <ticket-key>
-Summary: <ticket summary>
-Description: <ticket description>"
+project prompt <worker-name> "Next ticket: <new-ticket-key>. Reset your worktree: git checkout -b <new-ticket-key-lowercase> origin/main. Then go back to Step 1 of /project-worker."
 ```
+
+Send a reference, like in Step 4. Never send the description.
 
 ### 6c. If no reuse — full shutdown
 
@@ -557,7 +475,7 @@ From these four sources, reconstruct: which wave, which tasks done/in-progress/b
 
 6. **Resume or spawn workers** based on ticket states:
    - In-progress tickets with resumable workers → resume with `--resume`
-   - In-progress tickets with lost workers → spawn fresh, send assignment + librarian context
+   - In-progress tickets with lost workers → spawn fresh (Step 4). The worker asks the librarian what came before.
    - Unblocked tickets → spawn new workers
 
 Agents resumed with `--resume` retain their full context from the prior session — no need to re-send assignments.

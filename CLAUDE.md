@@ -84,6 +84,10 @@ Minimize inter-agent chatter. Every signal burns tokens in both the sender's and
 
 When refining skills, watch for duplicate signals (same event sent to multiple agents) and ask: can one agent relay a summary instead?
 
+**Treat every ping as expensive, even when it looks cheap.** A message wakes the receiver, costs a turn on both sides, and often triggers a reply or a relay. Chatty flows cascade. Before adding a signal, ask whether a file, the spawn itself, or the state file already carries the information. Handshakes (boot → READY → assignment, "reply 'ready' when understood") are the classic waste. The agent's first task should be its whole job.
+
+**Brief by reference, not by copy.** Whoever has the context writes it down once: a ticket, a task file, a spinoff brief, a handoff or a test brief in `$(project dir)`. Everyone else passes the key or path. The orchestrator routes work but doesn't need to know what's in it, so it never pastes a ticket description or brief into a prompt. Text that passes through an agent ends up in its context.
+
 ## Content guidelines
 
 Skills must not contain organization-specific or user-specific references — no company names, internal repo paths, internal URLs, product names, or team-specific tooling. Use generic placeholders. This plugin is meant to work for any project in any codebase.

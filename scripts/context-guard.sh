@@ -74,7 +74,7 @@ case "$role" in
   orchestrator)            reload="the /start-project skill" ;;
   librarian|researcher|watcher)
                            reload="~/.claude/skills/start-project/$role.md" ;;
-  tester-*)                reload="the /project-tester skill" ;;
+  tester-*)                reload="your boot task and test brief" ;;
   *)                       reload="the /project-worker skill" ;;
 esac
 

@@ -54,7 +54,6 @@ Two commands via the `project` CLI, which resolves roles to pane IDs from a shar
 
 | Signal | From → To | Purpose |
 |--------|-----------|---------|
-| `READY` | Worker → Orchestrator | Worker booted, waiting for assignment |
 | `STARTING` | Worker → Librarian | Triggers ticket transition to In Progress |
 | `COMPLETE` | Worker → Librarian | PR opened; librarian transitions to Code Review, tells watcher to monitor CI, relays to orchestrator |
 | `DONE` | Worker → Librarian | Post-merge verification complete (optional); librarian transitions to Done, relays to orchestrator |

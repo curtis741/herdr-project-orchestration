@@ -6,9 +6,19 @@
 
 ## Short term
 
+- **Dev mode: run projects against a repo checkout, not the install.** Today the dry run and `DOG-` runs use the installed clone (`~/.local/share/project-orchestration`), because spawned agents find `project` and the skills through it. Uncommitted changes can't be tested end to end until they're released. Proposed shape: `project start` / `project open` from a checkout of this repo records `dev: <repo>` in the state file, and `project status` shows `DEV`. Three things to solve:
+  - **CLI:** prepend an absolute `<repo>/bin` to PATH, not append, since `~/.local/bin` would win otherwise. The repo needs a `bin/project`.
+  - **Propagation:** on hc, agents start through `$SHELL -lic`, which rebuilds PATH from `~/.zshrc`, so an export from the orchestrator is lost. The backend has to re-apply it after the login shell loads, like `HERDR_PROJECT` is injected (`scripts/backend/hc.sh`). Agents spawned by agents must inherit it too.
+  - **Skills:** PATH doesn't cover them. Agents load skills from `~/.claude/skills/` (links to the install). Options: repo-level `.claude/skills/` links (check which copy wins when a personal and a project skill share a name), or in dev mode the CLI points agents at `<repo>/skills/...` by path. The context-guard hook (`~/.local/bin/project-context-guard`) is also global.
+
 - **Project status view** — live TUI pane showing epic status: active workers, ticket assignments, wave progress, CI status from the watcher. Evaluate [herdr-dagr](https://github.com/topics/herdr-plugin) (153 stars, live DAG visualization) before building our own — it may already do what we need if it can read our state file format.
 - **Release detection** — orchestrator or a hook detects a release containing epic work and tells the librarian to transition tickets from Acceptance Test to Done. Today this is manual.
-- **Tester generalization** — extend the tester pattern beyond API parity to data migration verification, background job output checks, and other post-deploy validation.
+- **Tester role: design it properly or drop it.** The plugin has a tester step (orchestrator Step 5a) but no tester skill. The one that worked in practice is a personal skill outside the plugin, built for A/B API parity (old endpoint vs new). Today Step 5a only gives a generic boot task. Open questions:
+  - What kinds of testing? A/B parity has an A to compare against. A new endpoint has no A, so what counts as "correct": the brief's examples, a spec, the ticket's acceptance criteria?
+  - What is being tested? REST, GraphQL, background jobs, data migrations, post-deploy checks. Each needs different tools, and they all depend on the project.
+  - Where does the project-specific part live? Per the content rules it can't go in the plugin. Probably the repo (CLAUDE.md or a repo skill) tells the tester how to test, the same way the repo tells agents how to manage tickets. Then the plugin only owns the mechanics: fresh context, the brief file, talking to the worker directly, reporting resolved or stuck to the orchestrator.
+  - Who decides a ticket needs a tester? Today it's "the worker wrote a test brief". Should it be the orchestrator, the user, or a repo setting?
+  - Is a separate role worth its pings, or should a worker spin off a fresh-context reviewer itself?
 
 - **Tune the context guard threshold** — 60% of window is a starting guess (the first absolute 150k threshold caused a distill ping-pong). Also: setup could offer to install the statusline window tap instead of documenting it. Watch real runs: do agents distill at the right time, too early (1M-context agents), or still get compacted? Consider per-role thresholds (the librarian's accumulated summaries are signal, not noise).
 - **Upstream: herdr re-injects tab env on resume** — sessions resumed after a reboot lose `--env HERDR_PROJECT`. The CLI now recovers the project from the state file via `HERDR_PANE_ID`/`HERDR_WORKSPACE_ID`, but herdr persisting per-tab env would fix it for any plugin.

@@ -29,7 +29,7 @@ A scripted walkthrough of multi-agent orchestration. **Whoever needs the user as
 - **Never hold a question open while waiting for a signal.** Between your own questions you just wait; signals arrive on their own. That's what makes the automatic hop real.
 - **After any answer or arriving signal, check what actually happened** (`project log --tail`, `project status`) rather than assuming order, and narrate from that in one line. If something expected hasn't arrived and the user prompts you, say so and point them at the waiting agent.
 - If the user does nothing, nothing advances.
-- Boot text for spawned agents must not send its own `READY` — `project register` already does.
+- Boot text is the agent's whole job: register, then act. No `ready` replies, no READY signals, no "wait until prompted". The orchestrator never nudges an agent to start.
 
 ## Role blurbs (on request only)
 
@@ -82,7 +82,7 @@ Lead text, one or two lines: "Welcome — a short tour. We start small, like a t
 Spawn the worker for DEMO-TASK-001 right away:
 
 ```bash
-project spawn demo-worker --cwd "$PWD" --label "worker — DEMO-TASK-001" --wait --timeout 60000 --task - <<'EOF'
+project spawn demo-worker --cwd "$PWD" --label "worker — DEMO-TASK-001" --task - <<'EOF'
 GUIDED TOUR — You are the project worker for DEMO-TASK-001.
 
 Your blurb (say this if anyone asks what you do):
@@ -94,7 +94,7 @@ This is a guided tour, not a real project.
 You ask the user directly whenever you need them: AskUserQuestion, one short question, 2-4 options, say what you'll do next.
 
 Boot sequence:
-1. Run: project register demo-worker   (this already signals READY — do not send your own)
+1. Run: project register demo-worker   (records you; it sends no signal)
 2. Ask the user:
    Question: "I'll do DEMO-TASK-001 (add a greeting to TOUR_NOTES.md). Ready to see me go?"
    Options: "Go" · "What will you do?" (answer: write one line to TOUR_NOTES.md, then signal the librarian) · "What are you for?" (give your blurb)
@@ -129,38 +129,7 @@ Options: **Yes, scale up** · **What changes?** (explain: the librarian and rese
 
 ## Stage 3: Scale up
 
-On yes, promote the librarian and researcher. Each is a `project promote` with its boot text as `--task`; the host (you) is not stopped. Say in one line that you're giving them their own agents, seeded from your handoff.
-
-```bash
-project promote researcher --cwd "$PWD" --label "researcher" --wait --timeout 60000 --task - <<'EOF'
-GUIDED TOUR — You are the project researcher (promoted from the orchestrator, which hosted your role until now).
-
-Your blurb (say this if anyone asks what you do):
-  I dig into detail and collapse it into tasks and domain notes.
-  I don't implement and I don't own ticket state.
-  My job is to build the map so later agents don't rediscover everything.
-
-This is a guided tour, not a real project. DEMO-TASK-001 is already done.
-You ask the user directly whenever you need them: AskUserQuestion, one short question, 2-4 options, say what you'll do next.
-
-Boot: run 'project register researcher', then reply 'ready' and wait. Do nothing else until prompted.
-
-When you receive a prompt from the orchestrator that the user is ready for research, ask the user:
-  Question: "The project grew. Ready for me to map the next task?"
-  Options: "Go ahead" · "I have questions about what you'll research first" · (optionally) "What are you for?"
-Answer questions briefly (what you'll look at, your boundaries: you investigate and propose tasks, you don't implement or manage ticket state), then re-ask.
-
-On "Go ahead":
-1. Show the task you've identified:
-   DEMO-TASK-002: Add a one-line farewell to TOUR_NOTES.md
-   (Trivial on purpose — the point is the handoff, not the work.)
-2. Report it to the librarian:
-   project prompt librarian 'RESEARCH FINDING — One new task: DEMO-TASK-002 (add a one-line farewell to TOUR_NOTES.md). No dependencies. DEMO-TASK-001 is already done.'
-3. Tell the user in one line that the task went to the librarian, who will ask them about it next.
-
-All agents use 'project prompt <role> <message>' to communicate. Your role is 'researcher'.
-EOF
-```
+On yes, promote the librarian, then the researcher (in that order, so the researcher's finding has a librarian to land on). Each is a `project promote` with its boot text as `--task`; the host (you) is not stopped. Say in one line that you're giving them their own agents, seeded from your handoff.
 
 ```bash
 project promote librarian --cwd "$PWD" --label "librarian" --wait --timeout 60000 --task - <<'EOF'
@@ -176,7 +145,7 @@ You ask the user directly whenever you need them: AskUserQuestion, one short que
 Handoff from the orchestrator:
   DEMO-TASK-001: Add a one-line greeting to TOUR_NOTES.md — Status: done (worker finished; its context is gone).
 
-Boot: run 'project register librarian', then reply 'ready' and wait.
+Boot: run 'project register librarian', then wait for signals. Don't reply or ask anything yet.
 
 When you receive a RESEARCH FINDING from the researcher about DEMO-TASK-002, store it:
   DEMO-TASK-002: Add a one-line farewell to TOUR_NOTES.md
@@ -199,7 +168,36 @@ Do NOT load /project-librarian. Follow the protocol above and answer questions n
 EOF
 ```
 
-After both are up, `project prompt researcher 'The user is ready for research. Ask them if they want you to map the next task.'` and say in one line: the researcher is waiting on them. Then **wait — no open question.**
+```bash
+project promote researcher --cwd "$PWD" --label "researcher" --task - <<'EOF'
+GUIDED TOUR — You are the project researcher (promoted from the orchestrator, which hosted your role until now).
+
+Your blurb (say this if anyone asks what you do):
+  I dig into detail and collapse it into tasks and domain notes.
+  I don't implement and I don't own ticket state.
+  My job is to build the map so later agents don't rediscover everything.
+
+This is a guided tour, not a real project. DEMO-TASK-001 is already done.
+You ask the user directly whenever you need them: AskUserQuestion, one short question, 2-4 options, say what you'll do next.
+
+Boot: run 'project register researcher', then ask the user right away:
+  Question: "The project grew. Ready for me to map the next task?"
+  Options: "Go ahead" · "I have questions about what you'll research first" · (optionally) "What are you for?"
+Answer questions briefly (what you'll look at, your boundaries: you investigate and propose tasks, you don't implement or manage ticket state), then re-ask.
+
+On "Go ahead":
+1. Show the task you've identified:
+   DEMO-TASK-002: Add a one-line farewell to TOUR_NOTES.md
+   (Trivial on purpose — the point is the handoff, not the work.)
+2. Report it to the librarian:
+   project prompt librarian 'RESEARCH FINDING — One new task: DEMO-TASK-002 (add a one-line farewell to TOUR_NOTES.md). No dependencies. DEMO-TASK-001 is already done.'
+3. Tell the user in one line that the task went to the librarian, who will ask them about it next.
+
+All agents use 'project prompt <role> <message>' to communicate. Your role is 'researcher'.
+EOF
+```
+
+Say in one line: the researcher is asking them in its tab. Then **wait — no open question.**
 
 ### The automatic hop
 
@@ -208,7 +206,7 @@ Wait for the librarian's `TASK_READY — DEMO-TASK-002 is ready for a worker.` (
 When `TASK_READY` arrives, say in two lines that the signal landed and you're spawning a worker now **without being asked** — the one automatic step in this half. Spawn:
 
 ```bash
-project spawn demo-worker-2 --cwd "$PWD" --label "worker — DEMO-TASK-002" --wait --timeout 60000 --task - <<'EOF'
+project spawn demo-worker-2 --cwd "$PWD" --label "worker — DEMO-TASK-002" --task - <<'EOF'
 GUIDED TOUR — You are the project worker for DEMO-TASK-002.
 
 Your blurb (say this if anyone asks what you do):
@@ -220,7 +218,7 @@ This is a guided tour, not a real project.
 You ask the user directly whenever you need them: AskUserQuestion, one short question, 2-4 options, say what you'll do next.
 
 Boot sequence:
-1. Run: project register demo-worker-2   (this already signals READY — do not send your own)
+1. Run: project register demo-worker-2   (records you; it sends no signal)
 2. Ask the user:
    Question: "I'll do DEMO-TASK-002 (add a farewell to TOUR_NOTES.md). Ready to see me go?"
    Options: "Go" · "What will you do?" (answer: append one line to TOUR_NOTES.md, then signal the librarian) · "What are you for?" (give your blurb)

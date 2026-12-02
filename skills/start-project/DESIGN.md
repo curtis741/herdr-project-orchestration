@@ -14,7 +14,6 @@ Three skills, global (`~/.claude/skills/`):
 | `project-worker` | `project-worker/SKILL.md` | Implementer — one ticket, full context |
 | `librarian` | `start-project/librarian.md` | Knowledge base — merged diffs, ticket transitions, answers questions |
 | `researcher` | `start-project/researcher.md` | Two-phase domain researcher — discovery then queryable, findings in research.md |
-| `project-tester` | `project-tester/SKILL.md` | Ephemeral API tester — fresh context, talks directly to worker |
 
 ## Agent interaction model
 
@@ -32,7 +31,7 @@ Project Workspace (one workspace per project, all agents as tabs)
 
 Workers ──STARTING/COMPLETE──> Librarian (ticket transitions + operational notes)
 Workers ──DONE──> Librarian (post-merge verification only)
-Librarian ──COMPLETE relay──> Orchestrator (compact: PR#, ticket, test brief)
+Librarian ──COMPLETE relay──> Orchestrator (compact: PR#, ticket, test brief path)
 Librarian ──UNBLOCKED──> Orchestrator (dependency cleared, ready for worker)
 Librarian ──PROJECT_COMPLETE──> Orchestrator (last ticket done)
 Librarian ──WATCH──> Watcher (PR# + worker role to report to)
@@ -46,8 +45,8 @@ Researcher ──findings──> Librarian (stored alongside diffs)
 Researcher ──new tickets──> Tracker + Librarian + Orchestrator (scope gaps)
 Researcher ──out-of-scope work──> Orchestrator (flags, doesn't solve)
 Orchestrator ──"status?"──> Librarian (PR/ticket state, esp. on restart)
-Orchestrator ──spawns──> Tester (when worker provides test brief)
-Tester ──findings──> Orchestrator ──"fix these"──> Worker
+Orchestrator ──spawns──> Tester (when worker provides a test brief path)
+Tester ──findings──> Worker (direct; orchestrator hears only resolved / stuck)
 ```
 
 ### Small by default, promotion by need
@@ -56,7 +55,7 @@ A role is an address and an agent is a host; one agent can host several roles (d
 
 - **Hosting.** A message for a hosted role starts with `[to <role>] ` inside the sender tag (`<hc from="<addr> <project>-<role>">` from hc, else `<project from="<role>">`; the inner one wins when a queued message arrives via a `dlv-` courier). The first time one arrives, the orchestrator reads that role's **When hosted** section (in `librarian.md` / `watcher.md` / `researcher.md`), a condensed rule set, not the full role file. Hand-offs between hosted roles are the orchestrator's own steps; the CLI refuses a host messaging its own role, so no signal is ever sent to itself. In the diagram above, a hosted librarian's relay to the orchestrator is not a message.
 - **Unassigned watcher.** No agent holds the watcher at boot: `project status watcher` prints `unassigned` and `project prompt watcher` fails at once (`has no agent — do it yourself`), with no NEED escalation. Until the watcher has its own agent, each worker watches its own PR's CI and the librarian sends no WATCH. Spawning it assigns the role; then it watches every PR as before.
-- **Promotion is proposed, never automatic.** The orchestrator asks with `AskUserQuestion` when its context guard nudges it, when 3 or more workers run at once or merged diffs pile up (librarian), on CI churn (watcher), or on a research question it can't answer cheaply (researcher). On yes it writes `$(project dir)/<role>.handoff.md` (what it knows as that role, apart from its orchestrator state), runs `project promote <role> --task …` with a boot task that points at the file, and stops acting as that role. A promoted role is not moved back automatically.
+- **Promotion is proposed, never automatic.** The orchestrator asks with `AskUserQuestion` when its context guard nudges it, when 3 or more workers run at once or merged diffs pile up (librarian), on CI churn (watcher), or on a research question it can't answer cheaply (researcher). On yes it writes `$(project dir)/<role>.handoff.md` (what it knows as that role, apart from its orchestrator state), runs `project promote <role> --task …` with a boot task that points at the file, and stops acting as that role. The handoff holds the role's assignment too, so no payload message follows. A promoted role is not moved back automatically.
 - **Exception: no tasks.** An epic with no child tickets promotes a researcher immediately to fill them in.
 
 Why: a small project doesn't pay for three idle long-lived agents, and a large one doesn't overload the orchestrator. Promotion by need sizes the staffing to the load instead of guessing at the start. The procedure is in `start-project/SKILL.md` § Promotion.
@@ -65,8 +64,16 @@ Why: a small project doesn't pay for three idle long-lived agents, and a large o
 
 Two commands via the `project` CLI (`~/.local/bin/project`), which resolves roles to terminals from a shared state file. Agents address each other by role only: no agent names to hallucinate, no pane IDs or agent lists to parse.
 
-- **`project prompt`** — fire a signal, don't need the reply (STARTING, COMPLETE, DONE, BLOCKED, SCOPE, DISTILL, assignments, merge notifications)
+- **`project prompt`** — fire a signal, don't need the reply (STARTING, COMPLETE, DONE, BLOCKED, SCOPE, DISTILL, next-ticket references, merge notifications)
 - **`project ask`** — send a question, wait for the agent to finish, print its pane output to stdout so the caller gets the answer in context
+
+### Boot task is the whole job; briefs travel by reference
+
+Every spawn or promote carries the agent's full first task in `--task`. A worker's boot task names its work as `Ticket: <key>` (tracker) or `Task: <path>` (a task file in `$(project dir)/tasks/`), plus an optional `Context: <path>`. A promoted role's assignment lives in its handoff file. A tester's spec is the worker's test brief file. The agent reads the source itself.
+
+This replaced a three-step boot: spawn with a stub task → agent registers and pings READY → orchestrator pastes the ticket description as an assignment. The stub existed because pasting the full description made boot prompts too long. Once the boot task carries a reference instead of the text, nothing needs a second message. Each worker saves two pings, and ticket text never enters the orchestrator's context. `project register` sends no signal.
+
+The rule behind it: whoever has the context writes it once (ticket, task file, handoff, brief). Everyone else passes the key or path. The orchestrator routes work without knowing its contents.
 
 Examples:
 
@@ -75,7 +82,7 @@ Examples:
 - **Orchestrator → Librarian:** `project prompt librarian "APP-XXXX PR #N was just merged. Ingest the diff."`
 - **Worker → Librarian (needs answer):** `project ask librarian "What interfaces did APP-YYYY introduce?"`
 - **Orchestrator → Librarian (needs answer):** `project ask librarian "What's the current state of all tickets?"`
-- **Orchestrator → Worker:** `project prompt app-1001 "Your assignment: ..."`
+- **Orchestrator → Worker:** none at boot (the spawn's `--task` is the assignment); `project prompt alpha "Next ticket: APP-1003 …"` only for reuse in a chain
 
 ## Responsibility boundaries
 
@@ -116,7 +123,7 @@ Everything an agent needs from the terminal layer goes through these subcommands
 - `project close` — close the project's workspace (all tabs)
 - `project spawn <role> [--cwd DIR] [--label TEXT] [--title TEXT] (--task "<boot>" | --task - | --task-file PATH) [--wait --timeout MS] [--resume] [--takeover]` — open a tab, start the agent and deliver its first task in the launch itself (a later prompt to a booting agent can be dropped). Pre-registers the role. `--resume` reuses the stored session; `--takeover` starts a successor while the old agent keeps the role until the successor registers
 - `project next-worker` — print the next unused worker name (NATO phonetic alphabet: alpha, bravo, charlie... then alpha2, bravo2...). Names are never reused within a project
-- `project register <role>` — an agent's boot step: confirms the roster entry, signals READY, records its session
+- `project register <role>` — an agent's boot step: confirms the roster entry and records its session. Sends no signal.
 - `project assign <role> <ticket-key>` — track a ticket assignment to a worker (supports multiple tickets per worker)
 - `project prompt <role> <message> [--wait --timeout MS]` — fire-and-forget signal
 - `project ask <role> <question>` — send, wait for idle, read and print the reply to stdout
@@ -207,7 +214,7 @@ Worktrees are the isolation mechanism for concurrent workers. Clear lifecycle ru
 
 The system is resumable from four durable sources: the project state file (agent roster, session IDs, ticket assignments), the signal log (full event sequence), git (branches + worktrees), and the ticket tracker. A fresh orchestrator runs `project recover` to diagnose what's reachable vs. stale, then resumes agents with `--resume <session-id>` from the state file. Agents resumed this way retain their full context — no re-assignment needed.
 
-Recovery priority: librarian first (accumulated knowledge is expensive to rebuild), then active workers. Workers with lost sessions get a fresh start with their assignment plus librarian context about prior work. See `start-project/SKILL.md` § Reboot recovery for the full procedure.
+Recovery priority: librarian first (accumulated knowledge is expensive to rebuild), then active workers. Workers with lost sessions get a fresh spawn with the ticket reference; they ask the librarian about prior work. See `start-project/SKILL.md` § Reboot recovery for the full procedure.
 
 ### Researcher two-phase model with durable artifact
 
@@ -229,19 +236,20 @@ Workers don't know when their PRs get released. The orchestrator (or a release h
 
 An independent tester agent with fresh context catches bugs the implementer misses — it has no implementation assumptions and tests like a real consumer. In practice, a tester found 5 bugs across two rounds that the worker's own tests didn't cover (empty array 500s, missing params causing unbounded queries, wrong null handling, missing rollup data, silently dropped params).
 
-The tester is an optional fourth role, spawned by the orchestrator when a worker's DONE signal includes a test brief. It's ephemeral — one per API ticket, not long-lived like the librarian or researcher.
+The tester is an optional fourth role, spawned by the orchestrator when a worker's COMPLETE signal includes a test brief path. It's ephemeral — one per API ticket, not long-lived like the librarian or researcher.
 
 Interaction model:
 ```
-Worker ──COMPLETE + test brief──> Librarian
-Librarian ──COMPLETE relay + test brief──> Orchestrator
+Worker ──writes $(project dir)/briefs/<ticket>-test.md
+Worker ──COMPLETE + brief path──> Librarian
+Librarian ──COMPLETE relay + brief path──> Orchestrator
 Orchestrator ──spawns──> Tester (fresh context, no implementation knowledge)
-Tester ──findings──> Orchestrator
-Orchestrator ──"fix these"──> Worker
-Worker ──fixes──> Orchestrator ──"re-verify"──> Tester
+Tester ──findings──> Worker
+Worker ──"re-verify"──> Tester
+Tester ──resolved / stuck──> Orchestrator
 ```
 
-The test brief is the critical handoff artifact — without it, the tester has no spec to test against. Workers output it as part of Step 8 in the worker skill (API/parity work only).
+The test brief is the critical handoff artifact — without it, the tester has no spec to test against. Workers write it to a file in Step 8 of the worker skill (API/parity work only). Only the path travels in signals.
 
 **API parity testing playbook** (reusable for any migration):
 1. Data parity — same inputs → same field values (match on primary key)

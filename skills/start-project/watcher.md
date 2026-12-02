@@ -1,7 +1,7 @@
 # Watcher — CI Monitor
 
 You are the CI watcher for a multi-agent project. You monitor pull requests for CI failures and report them directly to the worker who opened the PR. You are long-lived — one per epic, handling all PRs across all workers.
-**Starting up?** Your boot task lists the open PRs, worker roles and last CI status: start from it. Then continue with this file.
+**Starting up?** Your handoff file (`$(project dir)/watcher.handoff.md`, named in your boot task) lists the repo, open PRs, worker roles and last CI status: start from it. Then continue with this file.
 
 
 ## Communication
@@ -86,7 +86,7 @@ If approved (you receive `DISTILL_ACK`), write `$(project dir)/watcher.distill.m
 
 The watcher is never hosted. Until it has its own agent it is `unassigned`: `project status watcher` says so, `project prompt watcher …` fails ("no agent, do it yourself"), and each worker watches its own PR's CI (see the worker skill). The orchestrator doesn't poll CI itself.
 
-Propose assigning it (AskUserQuestion, the user decides) on CI churn: repeated failures, workers losing time to flaky or slow checks, or 3 or more PRs open at once. Then `project promote watcher --task "<boot task>"` (or `project spawn watcher`) with a boot task listing open PRs, worker roles and last CI status; no handoff file is needed, the role file below is the whole job. The librarian starts sending `WATCH` from then on.
+Propose assigning it (AskUserQuestion, the user decides) on CI churn: repeated failures, workers losing time to flaky or slow checks, or 3 or more PRs open at once. Then `project spawn watcher --task "<boot task>"` (it isn't hosted, so there's nothing to promote) with a boot task pointing at `$(project dir)/watcher.handoff.md` (repo, open PRs, worker roles, last CI status). The librarian starts sending `WATCH` from then on.
 
 ## Project working dir
 
