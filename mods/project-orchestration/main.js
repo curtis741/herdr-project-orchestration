@@ -1,10 +1,10 @@
 // Project orchestration: a live roster of each project's agents (from the project=/role=
 // labels the hc backend puts on every terminal, plus the project state file for tickets),
-// a Start dialog, Dump / Spinoff buttons per project, a Recycle button per agent, and install/upgrade of the CLI + skills (mod-setup.sh → the share clone). All actions go through the `project` CLI; nothing here
+// a Start dialog, Dump / Spinoff buttons per project, a right-click menu per agent (Recycle), and install/upgrade of the CLI + skills (mod-setup.sh → the share clone). All actions go through the `project` CLI; nothing here
 // re-implements it. One mod, three views: the panel, and (props.view === "start" | "spinoff") the dialogs.
 
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Popover } from "gpui-base";
 import * as fs from "fs/promises";
 import { exec, home, appHome, checking, terminals, agents, run, theme, props, notify,
          readTextFile, openOverlay, closeOverlay, pickFolder, focused } from "herdr";
@@ -45,6 +45,15 @@ const isPaused = (st) => Boolean(st && st.paused_at && !st.closed_at
   && typeof st.workspace_id === "string" && st.workspace_id.startsWith("sp"));
 
 const stateOf = (s) => (s === "error" ? "blocked" : s || "idle");
+
+// What an agent is for, from its terminal name: "sierra - lowercase emails" -> "lowercase emails".
+// Names that are just the role (fixed roles) have no purpose of their own.
+function purposeOf(role, name) {
+  const n = (name ?? "").trim();
+  if (!n || n === role) return "";
+  const m = new RegExp(`^${role.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[-–—:·|]\\s*(.+)$`, "i").exec(n);
+  return (m ? m[1] : n).trim();
+}
 
 // project -> { workspace, rows: [{role, terminal, name, status, ticket}] }, from live terminals,
 // topped up with state-file roles that have no live terminal (stopped, or gone). Hosted roles
@@ -94,7 +103,8 @@ export default class ProjectOrchestration extends View {
     this.loading = new Set();
     this.confirm = null; // project awaiting "dump?" confirmation
     this.busy = new Set(); // projects with a dump running
-    this.recycleConfirm = null; // "<project>\u0000<role>" awaiting "recycle?" confirmation
+    this.menuFor = null; // "<project>\u0000<role>" whose right-click menu is open
+    this.recycleConfirm = null; // same key, awaiting "recycle?" confirmation
     this.recycling = new Set(); // same keys, recycle running
     this.names = []; // every project that has a state file (for the Paused section)
     this.collapsed = this.loadCollapsed(); // per viewer: localStorage, survives restarts
@@ -390,23 +400,36 @@ export default class ProjectOrchestration extends View {
       const confirming = this.recycleConfirm === key;
       const dot = div().w(8).h(8).rounded(4).flex_none().bg(color[r.status] ?? t.dim);
       const on = Boolean(r.terminal) && focusedSet.has(r.terminal);
-      const el = h_flex().id(`po-${p}-${r.role}-${r.terminal ?? "x"}`).gap(8).items_center().px(12).py(4)
+      // Main label: the agent's purpose (from its terminal name), else its ticket, else the role.
+      // The role name goes in the dim slot unless it is already the main label.
+      const purpose = purposeOf(r.role, r.name);
+      const main = purpose || r.ticket || r.role;
+      const el = h_flex().id(`po-${p}-${r.role}-${r.terminal ?? "x"}`).w_full().gap(8).items_center().px(12).py(4)
         .when(on, (e) => e.bg(t.selected))
         .when(Boolean(r.terminal),(e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => focusTerminal(r.terminal)))
         .child(r.status === "working" ? dot.loop("opacity", { from: 0.35, to: 1, period: 1200 }) : dot)
-        .child(div().flex_1().truncate().text_size(12.5).text_color(r.terminal ? t.foreground : t.muted).child(r.role))
-        .when(Boolean(r.ticket), (e) => e.child(div().text_size(11).text_color(t.dim).child(r.ticket)))
-        .child(div().w(62).text_size(11).text_color(color[r.status] ?? t.dim).child(r.status))
-        .when(Boolean(r.terminal) && !recycling && !confirming, (e) =>
-          e.child(mini(`po-rc-${p}-${r.role}`, "Recycle", t.muted, (_e, cx) => {
-            cx.stop_propagation(); this.recycleConfirm = key; cx.notify();
-          })))
+        .child(div().flex_1().truncate().text_size(12.5).text_color(r.terminal ? t.foreground : t.muted).child(main))
+        .when(main !== r.role, (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(r.role)))
+        .child(div().w(62).flex_none().text_size(11).text_color(color[r.status] ?? t.dim).child(r.status))
         .when(recycling, (e) => e.child(div().text_size(11).text_color(t.dim).child("recycling…")))
         .when(confirming, (e) => e
           .child(div().text_size(11).text_color(t.blocked).child("recycle?"))
           .child(mini(`po-rc-yes-${p}-${r.role}`, "Yes", t.blocked, (_e, cx) => { cx.stop_propagation(); this.recycle(p, r.role, cx); }))
           .child(mini(`po-rc-no-${p}-${r.role}`, "No", t.muted, (_e, cx) => { cx.stop_propagation(); this.recycleConfirm = null; cx.notify(); })));
-      return el;
+      if (!r.terminal || recycling) return el;
+      // Right-click menu. Recycle = the agent distills to a file, then restarts fresh from it.
+      const item = (id, text, hint, action) => v_flex().id(id).px(10).py(5).rounded(5).cursor_pointer()
+        .hover((s) => s.bg(t.hover)).on_click(action)
+        .child(div().text_size(12).text_color(t.foreground).child(text))
+        .child(div().text_size(10.5).text_color(t.dim).child(hint));
+      return Popover.new(`po-menu-${p}-${r.role}`).mouse_button("right").w_full()
+        .open(this.menuFor === key)
+        .on_open_change((open, cx) => { this.menuFor = open ? key : null; cx.notify(); })
+        .trigger(el)
+        .content(v_flex().p(4).min_w(200).rounded(8).border_1().border_color(t.input).bg(t.popover)
+          .child(item(`po-menu-rc-${p}-${r.role}`, "Recycle", "Distill, then restart with fresh context", (_e, cx) => {
+            this.menuFor = null; this.recycleConfirm = key; cx.notify();
+          })));
     };
 
     const section = ([p, entry]) => {
