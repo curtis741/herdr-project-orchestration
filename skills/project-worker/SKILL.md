@@ -254,6 +254,7 @@ EOF
 ```
 
 - The brief is all the spinoff worker gets, so write it as a complete handoff, not a pointer back to you. Include the *why*, not just the *what*.
+- The worktree goes in the main checkout of the repo you run it from. If the fix lives in another repo or a submodule, pass `--repo <path>` to it.
 - It's fire-and-forget. Add `--notify` only if you're blocked until it lands, and you'll get one `SPINOFF_DONE` line at the end.
 - At most 2 run at once. If the command refuses, `punt` instead.
 - If the user says "spin this off", this is the command they mean.

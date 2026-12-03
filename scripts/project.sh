@@ -1101,6 +1101,27 @@ You own this — $from is not waiting on an answer. Investigate, decide what sho
 # wave cap, but capped at SPINOFF_MAX concurrent spinoffs.
 SPINOFF_MAX=2
 
+# The main checkout (working tree) of the repo at <dir>, from the main checkout or any
+# linked worktree. A submodule's git dir lives in the superproject's .git/modules/<name>,
+# so dirname of the common dir is wrong there: its checkout is the common dir's
+# core.worktree.
+_main_checkout() {
+  local dir="$1" gitdir common wt
+  gitdir=$(git -C "$dir" rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 1
+  common=$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+  if [[ "$gitdir" == "$common" ]]; then
+    git -C "$dir" rev-parse --show-toplevel
+    return
+  fi
+  wt=$(git --git-dir="$common" config core.worktree 2>/dev/null || true)
+  if [[ -n "$wt" ]]; then
+    [[ "$wt" == /* ]] || wt="$common/$wt"
+    (cd "$wt" && pwd -P)
+  else
+    dirname "$common"
+  fi
+}
+
 cmd_spinoff() {
   local title="" notify=false repo_path=""
   while [[ $# -gt 0 ]]; do
@@ -1142,12 +1163,15 @@ cmd_spinoff() {
 
   # Default to the main checkout of the repo we're in (works from a worktree too)
   if [[ -z "$repo_path" ]]; then
-    local common
-    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || {
+    repo_path="$(_main_checkout .)" || {
       echo "error: not in a git repo — pass --repo <path>" >&2
       exit 1
     }
-    repo_path="$(dirname "$common")"
+  else
+    repo_path="$(_main_checkout "$repo_path")" || {
+      echo "error: --repo $repo_path is not a git repo" >&2
+      exit 1
+    }
   fi
 
   local ws
@@ -1176,7 +1200,7 @@ cmd_spinoff() {
     echo
     echo "- Requested by: $from"
     echo "- Project: $epic"
-    echo "- Worktree: .worktrees/$id (branch $id)"
+    echo "- Worktree: $repo_path/.worktrees/$id (branch $id)"
     echo "- Notify requester on finish: $notify"
     echo
     echo "## Brief"
@@ -1185,18 +1209,26 @@ cmd_spinoff() {
   } > "$brief_file"
 
   git -C "$repo_path" fetch origin main --quiet 2>/dev/null || true
-  git -C "$repo_path" worktree add ".worktrees/$id" -b "$id" origin/main --quiet || {
-    echo "error: failed to create worktree .worktrees/$id in $repo_path" >&2
+  local wt_path="$repo_path/.worktrees/$id"
+  git -C "$repo_path" worktree add "$wt_path" -b "$id" origin/main --quiet || {
+    echo "error: failed to create worktree $wt_path" >&2
     exit 1
   }
+  if [[ "$(git -C "$wt_path" rev-parse --abbrev-ref HEAD 2>/dev/null)" != "$id" ]]; then
+    echo "error: worktree $wt_path is not on branch $id after creation" >&2
+    exit 1
+  fi
 
   local short_title="$title"
   [[ ${#short_title} -gt 40 ]] && short_title="${short_title:0:37}..."
   # Pre-register (before the worker can run anything) so it shows up in roster/status/cleanup
   # immediately. The worker's own 'project register' keeps these fields.
+  # Runs inside the backend's be_spawn, whose locals shadow ours (hc's `name` is the
+  # terminal name), so it reads only _SPINOFF_ROLE for the role.
+  _SPINOFF_ROLE="$name"
   _pre_spinoff() {
     local tmp="${f}.tmp.$$"
-    jq --arg role "$name" --arg pane "$1" --arg id "$id" --arg from "$from" \
+    jq --arg role "$_SPINOFF_ROLE" --arg pane "$1" --arg id "$id" --arg from "$from" \
        --arg title "$title" --arg brief "$brief_file" --argjson notify "$notify" \
       '.agents[$role] = ((.agents[$role] // {}) | del(.stopped, .stopped_at)) + {
          pane_id: $pane, current_ticket: $id,
@@ -1206,7 +1238,7 @@ cmd_spinoff() {
   }
   local pane_id tab_id
   _spawn_agent --pre-task _pre_spinoff "$ws" "$repo_path" "$name — spinoff" "$project" "$name" "Spinoff worker $name for project $epic — a throwaway worker on one scoped fix.
-Your role is '$name'. Your worktree is .worktrees/$id/ (branch $id).
+Your role is '$name'. Your worktree is $repo_path/.worktrees/$id/ (branch $id).
 Your brief: $brief_file
 
 Run /project-worker and follow § Spinoff mode." -n "$name — spinoff: $short_title"
@@ -1220,7 +1252,7 @@ Run /project-worker and follow § Spinoff mode." -n "$name — spinoff: $short_t
     be_prompt "$orch_pane" "SPINOFF — $from spun off \"$title\" to $name. FYI only — it reports through the librarian like any worker; no action needed." >/dev/null 2>&1 || true
   fi
 
-  echo "spun off to $name (pane $pane_id, worktree .worktrees/$id)"
+  echo "spun off to $name (pane $pane_id, worktree $wt_path)"
   if $notify; then
     echo "you'll get one line back when it's finished"
   else
@@ -1429,10 +1461,7 @@ cmd_recover() {
   # 3. Worktree status
   echo "## Worktrees"
   local repo_root
-  repo_root=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null | sed 's|/\.git$||' || true)
-  if [[ -z "$repo_root" ]]; then
-    repo_root=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
-  fi
+  repo_root=$(_main_checkout . 2>/dev/null || true)
 
   if [[ -d "$repo_root/.worktrees" ]]; then
     for wt in "$repo_root"/.worktrees/*/; do
@@ -1875,10 +1904,7 @@ cmd_observe() {
   echo "▸ Worktrees"
   echo "────────────────────────────────────────────────────"
   local repo_root
-  repo_root=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null | sed 's|/\.git$||' || true)
-  if [[ -z "$repo_root" ]]; then
-    repo_root=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
-  fi
+  repo_root=$(_main_checkout . 2>/dev/null || true)
 
   if [[ -d "$repo_root/.worktrees" ]]; then
     for wt in "$repo_root"/.worktrees/*/; do
@@ -2587,14 +2613,8 @@ cmd_cleanup() {
   done
 
   if [[ -z "$repo_path" ]]; then
-    # Use git-common-dir to find the main repo (works from inside a worktree)
-    local git_common
-    git_common="$(git rev-parse --git-common-dir 2>/dev/null || true)"
-    if [[ -n "$git_common" && "$git_common" == */.git ]]; then
-      repo_path="${git_common%/.git}"
-    else
-      repo_path="$(git rev-parse --show-toplevel 2>/dev/null || true)"
-    fi
+    # The main checkout (works from inside a worktree or a submodule)
+    repo_path="$(_main_checkout . 2>/dev/null || true)"
     if [[ -z "$repo_path" ]]; then
       echo "error: not in a git repo and --repo not specified" >&2
       exit 1

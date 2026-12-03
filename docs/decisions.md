@@ -41,6 +41,8 @@ Key decisions with reasoning, open questions, and the feedback log from real epi
 
 Findings from real epic runs that have been worked into skills or DESIGN.md.
 
+- **Spinoffs landed in the wrong repo and under the wrong role (work-002)** → `scripts/project.sh`, `start-project/researcher.md`, `project-worker/SKILL.md`: the pre-register hook read `$name`, which the hc backend's `be_spawn` shadows with the terminal name, so a spinoff registered as `<project>-<name>` and its own `register` made a second entry. That caused the name collision (the short name stayed free for `next-worker`), `prompt <name>` refusals, and a spinoff cap that counted entries `stop` never touched. Separately, the repo default took `dirname` of `--git-common-dir`, which inside a submodule is the superproject's `.git/modules/`, so the worktree landed there. Now a `_main_checkout` helper resolves submodules (also used by status and cleanup), the brief and success line give the absolute worktree path, and the skills say to pass `--repo` when the fix lives in another repo or submodule.
+
 - **Researcher relayed decisions through the orchestrator** → `start-project/researcher.md`: "ask the user when reachable" never said what reachable meant, so a researcher defaulted to flagging the orchestrator. It now asks the user in its own pane at the moment it hits the decision, and tells the orchestrator only when the answer changes tickets or dependencies, or when the question has gone unanswered.
 
 - **Scope creep judgment call** → `project-worker/SKILL.md`: small fixes that unblock the ticket, just do it; separate units of work, signal SCOPE.
@@ -94,3 +96,4 @@ Findings not yet worked into skills. Move to "Applied" after routing.
   - Step 4a says `.worktrees/` is "already gitignored". It isn't in this repo; the orchestrator added it to `.git/info/exclude`.
   - `project cleanup` finds the repo through `git rev-parse --git-common-dir`, so from a linked worktree (a second checkout) it scans the main checkout's `.worktrees/`, not the one the project runs in.
   - Dry run: `project register orchestrator` hosts the librarian, so the dry run's `spawn librarian` logs as a PROMOTE. Harmless, but the log reads oddly.
+- **`spawn --resume` then an immediate `prompt` (work-002).** The prompt was typed into the resumed agent's input box but not submitted; a second prompt submitted both. A resume has no first message, so nothing waits for the input to be ready. Either `--resume --wait` should wait for readiness, or delivery should treat a not-yet-ready agent as retryable.
