@@ -134,6 +134,12 @@ be_spawn() {
     read -r pane tab < <(be_tab_create "$ws" "$cwd" "$label" "$project") || true
     [[ -n "$pane" ]] || return 1
   fi
+  # Dev mode (PROJECT_DEV_BIN set by project.sh): put the checkout's bin first in the pane's
+  # shell, which has already rebuilt PATH from its rc files; claude inherits it.
+  if [[ -n "${PROJECT_DEV_BIN:-}" ]]; then
+    herdr pane run "$pane" "export PATH=$(printf '%q' "$PROJECT_DEV_BIN"):\"\$PATH\"" >/dev/null 2>&1 \
+      || echo "warning: could not set the dev PATH in $pane — the agent may run the installed project" >&2
+  fi
   be_agent_start "$pane" "$role" "$@" || return 1
   [[ -z "$pre" ]] || "$pre" "$pane" "$tab" "" >/dev/null || return 1
   echo "$pane $tab"

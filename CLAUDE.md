@@ -9,6 +9,7 @@ Minimize context collapse by maximizing token quality with minimal extra token c
 ## Repo layout
 
 ```
+bin/project                # Dev mode entry point (symlink to scripts/project.sh)
 herdr-plugin.toml          # Herdr plugin manifest (actions + build hook + version)
 GUIDE.md                   # New user guide (symlinked to ~/.claude/skills/PROJECT_GUIDE.md)
 CHANGELOG.md               # User-facing changes per version (fed to running orchestrators on upgrade)
@@ -38,6 +39,10 @@ docs/
 **From inside Claude Code:** `/start-project <epic-key>` — the orchestrator runs in your current session.
 
 **From the terminal:** `project start <epic-key> "Project Label"` — creates a Herdr workspace with a dedicated orchestrator agent and kicks off `/start-project` in that workspace. The orchestrator lives in its own workspace so it doesn't share your session's context.
+
+### Dev mode (testing this checkout)
+
+Run `./bin/project start …` (or `./bin/project open …` for the dry run) from a checkout of this repo, and the project runs that checkout instead of the install. The state file records `dev: <checkout>` and `project status` shows `[DEV <checkout>]`. Every agent spawned in the project, including agents spawned by agents, gets `<checkout>/bin` first on PATH and reads the plugin skills from `<checkout>/skills/`. The installed links are untouched, so other projects keep running the release. `PROJECT_DEV=0` turns it off; `PROJECT_DEV=<checkout>` turns it on for a project started elsewhere. In your own session, use `./bin/project` or put `bin/` first on PATH, and read skills from `skills/` rather than invoking `/start-project` or `/dry-run-project`, which load the install. Not covered: the global context-guard hook still runs the installed script (its reload hint is mapped to the checkout by the dev-mode note).
 
 ### Demo mode (guided tour)
 

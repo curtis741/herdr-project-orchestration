@@ -134,13 +134,22 @@ be_agent_start() {
 # `hc run` gets a login shell). So start the program through the user's interactive login
 # shell, which execs it: same process, same hc status, the user's environment.
 # PROJECT_USER_SHELL=0 opts out (e.g. an rc file that blocks or execs something else).
+# Dev mode (PROJECT_DEV_BIN set by project.sh): that dir goes first on PATH, after the rc
+# files ran, since they rebuild PATH and would put the installed `project` back in front.
 # Usage: _hc_user_shell_argv <program> [args...]  -> sets the array _HC_ARGV (bash 3.2: no namerefs)
 _hc_user_shell_argv() {
   local sh="${SHELL:-/bin/zsh}"   # the mod may run project without $SHELL; macOS default
+  local prog="$1"; shift
   if [[ "${PROJECT_USER_SHELL:-1}" != "0" && -x "$sh" ]] && [[ "${sh##*/}" == zsh || "${sh##*/}" == bash ]]; then
-    _HC_ARGV=("$sh" -lic 'exec "$0" "$@"' "$@")
+    if [[ -n "${PROJECT_DEV_BIN:-}" ]]; then
+      _HC_ARGV=("$sh" -lic 'PATH="$1:$PATH"; export PATH; shift; exec "$0" "$@"' "$prog" "$PROJECT_DEV_BIN" "$@")
+    else
+      _HC_ARGV=("$sh" -lic 'exec "$0" "$@"' "$prog" "$@")
+    fi
+  elif [[ -n "${PROJECT_DEV_BIN:-}" ]]; then
+    _HC_ARGV=(/bin/sh -c 'PATH="$1:$PATH"; export PATH; shift; exec "$0" "$@"' "$prog" "$PROJECT_DEV_BIN" "$@")
   else
-    _HC_ARGV=("$@")
+    _HC_ARGV=("$prog" "$@")
   fi
 }
 

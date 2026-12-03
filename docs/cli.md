@@ -54,7 +54,7 @@ Print the current role-to-pane-ID map. Hosted roles show the host's pane and `ho
 
 ### `project status`
 
-Show agent states (idle, working, blocked) for all registered roles. A hosted role shows its host's state and `hosted by <host>`; an unassigned role shows `unassigned`. `project status <role>` prints the one word `unassigned` for it.
+Show agent states (idle, working, blocked) for all registered roles. A dev-mode project (started from a checkout of the plugin repo, see CLAUDE.md § Dev mode) shows `[DEV <checkout>]` after its name. A hosted role shows its host's state and `hosted by <host>`; an unassigned role shows `unassigned`. `project status <role>` prints the one word `unassigned` for it.
 
 ### `project info`
 

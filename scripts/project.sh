@@ -46,11 +46,88 @@ unset _be
 # caller can register the agent even when delivery failed, then exit "$SPAWN_RC".
 # Exits if no agent was created.
 _spawn_agent() {
-  local out
+  local out opts=() extra=() dev
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --pre-task|--timeout|--root) opts+=("$1" "$2"); shift 2 ;;
+      --wait|--echo) opts+=("$1"); shift ;;
+      *) break ;;
+    esac
+  done
+  local ws="$1" cwd="$2" label="$3" project="$4" role="$5" message="$6"
+  shift 6
+  # Dev mode (see "Dev mode" below): the agent runs this checkout's CLI and skills.
+  PROJECT_DEV_BIN=""
+  dev="$(_dev_of "$project")"
+  if [[ -n "$dev" ]]; then
+    PROJECT_DEV_BIN="$dev/bin"   # the backend puts it first on the agent's PATH
+    message="$(_dev_task "$dev" "$message")"
+    extra=(--append-system-prompt "$(_dev_note "$dev")")
+  fi
   SPAWN_RC=0
-  out="$(be_spawn "$@")" || SPAWN_RC=$?
+  out="$(be_spawn ${opts[@]+"${opts[@]}"} "$ws" "$cwd" "$label" "$project" "$role" "$message" "$@" ${extra[@]+"${extra[@]}"})" || SPAWN_RC=$?
   read -r pane_id tab_id <<<"$out"
   [[ -n "${pane_id:-}" ]] || exit 1
+}
+
+# --- Dev mode ---
+# A project started from a checkout of this plugin's repo runs that checkout, not the
+# install: the state file records `dev: <checkout>`, every agent spawned in the project
+# gets <checkout>/bin first on its PATH (the backend re-applies it after the login shell
+# rebuilds PATH), and skills are read from <checkout>/skills. The installed skill links
+# and CLI are never touched, so other projects keep running the release.
+#   PROJECT_DEV=0       never record dev mode
+#   PROJECT_DEV=<path>  record that checkout even when started elsewhere
+
+# The checkout to record for a new project ("" = not dev mode).
+_dev_checkout() {
+  case "${PROJECT_DEV:-}" in
+    0) return 0 ;;
+    "") in_plugin_repo && git rev-parse --show-toplevel ;;
+    *)
+      (cd "$PROJECT_DEV" 2>/dev/null && in_plugin_repo && git rev-parse --show-toplevel) || {
+        echo "error: PROJECT_DEV=$PROJECT_DEV is not a checkout of the project-orchestration repo" >&2
+        return 1
+      } ;;
+  esac
+  return 0
+}
+
+# The dev checkout a project runs from ("" = the install).
+_dev_of() {
+  [[ "${PROJECT_DEV:-}" != "0" ]] || return 0
+  local f="$PROJECTS_DIR/$1.json" dev
+  dev="$(jq -r '.dev // empty' "$f" 2>/dev/null || true)"
+  [[ -n "$dev" ]] || return 0
+  if [[ ! -x "$dev/bin/project" ]]; then
+    echo "warning: dev checkout $dev has no bin/project — agents will run the install" >&2
+    return 0
+  fi
+  echo "$dev"
+}
+
+# A boot task that starts with a plugin skill (/start-project ...) would load the
+# installed copy: claude expands a leading slash command itself. Point it at the file.
+_dev_task() {
+  local dev="$1" msg="$2" first skill rest
+  first="${msg%%[[:space:]]*}"
+  skill="${first#/}"
+  if [[ "$first" != /* || ! -f "$dev/skills/$skill/SKILL.md" ]]; then
+    printf '%s' "$msg"
+    return
+  fi
+  rest="${msg#"$first"}"
+  rest="${rest#[[:space:]]}"
+  printf 'Read %s and follow it (dev mode: this replaces /%s).' "$dev/skills/$skill/SKILL.md" "$skill"
+  [[ -z "$rest" ]] || printf ' Arguments: %s' "$rest"
+}
+
+# System-prompt note for dev-mode agents: references to plugin skills mid-task, in other
+# skills, or in later messages must reach the checkout too.
+_dev_note() {
+  local dev="$1" names
+  names="$(cd "$dev/skills" && ls -d */ 2>/dev/null | tr -d / | paste -sd, - | sed 's/,/, /g')"
+  printf '%s' "DEV MODE: this project runs the project-orchestration plugin from the checkout at $dev, not the installed copy. Its skills ($names) live in $dev/skills/. Wherever a task, skill file or message says /<skill> or ~/.claude/skills/<skill>/<file>, read $dev/skills/<skill>/SKILL.md or $dev/skills/<skill>/<file> instead, and never load those skills through the Skill tool. The \`project\` on your PATH is $dev/bin/project."
 }
 
 # --- Auto-update check (never blocks) ---
@@ -356,12 +433,17 @@ cmd_init() {
   if [[ -f "$f" ]]; then
     echo "warning: state file already exists at $f — overwriting" >&2
   fi
+  local dev
+  dev="$(_dev_checkout)" || exit 1
   jq -n \
     --arg name "$name" \
     --arg ws "$ws" \
-    '{project: $name, workspace_id: $ws, agents: {}, created_at: (now | todate)}' \
+    --arg dev "$dev" \
+    '{project: $name, workspace_id: $ws, agents: {}, created_at: (now | todate)}
+     + (if $dev != "" then {dev: $dev} else {} end)' \
     > "$f"
   echo "project initialized: $name → $f" >&2
+  [[ -z "$dev" ]] || echo "dev mode: agents run the CLI and skills from $dev" >&2
   # Print the export so the caller can eval it: eval "$(project init my-project wW)"
   echo "export HERDR_PROJECT=$name"
 }
@@ -885,9 +967,10 @@ cmd_status() {
     echo "${st:-unreachable}"
     return 0
   fi
-  local name
+  local name dev
   name="$(read_field "$f" "project")"
-  echo "Project: $name"
+  dev="$(read_field "$f" "dev")"
+  echo "Project: $name${dev:+  [DEV $dev]}"
   echo "─────────────────────────────────"
 
   local roles
@@ -923,7 +1006,7 @@ cmd_status() {
 cmd_info() {
   local f
   f="$(ensure_state)"
-  jq '{project, workspace_id, agent_count: (.agents | length)}' "$f"
+  jq '{project, workspace_id, agent_count: (.agents | length)} + (if .dev then {dev} else {} end)' "$f"
 }
 
 # The current project's key (backend-neutral; skills use this instead of reading env vars).
@@ -2193,6 +2276,11 @@ cmd_close() {
   # Lifecycle marker (written first: closing the workspace may end this very session)
   local tmp="${f}.tmp.$$"
   jq '.closed_at = (now | todate)' "$f" > "$tmp" && mv "$tmp" "$f"
+  # Already gone (e.g. the app closed the space with its last tab): nothing to close.
+  if ! be_workspace_exists "$ws"; then
+    echo "workspace already closed: $(read_field "$f" "project")"
+    return 0
+  fi
   be_workspace_close "$ws" || {
     tmp="${f}.tmp.$$"
     jq 'del(.closed_at)' "$f" > "$tmp" && mv "$tmp" "$f"
@@ -2622,6 +2710,16 @@ if [[ -z "${HERDR_PROJECT:-}" ]]; then
   _recovered="$(be_self_project)"
   [[ -n "$_recovered" ]] || _recovered="$(_project_from_state_files)"
   [[ -n "$_recovered" ]] && export HERDR_PROJECT="$_recovered"
+fi
+
+# Dev mode: a dev project's commands run its checkout's CLI, whichever `project` was found
+# first (a person's shell, a hook, or anything that lost the agent's PATH).
+if [[ -n "${HERDR_PROJECT:-}" && -z "${PROJECT_DEV_HANDOFF:-}" ]]; then
+  _dev="$(_dev_of "$HERDR_PROJECT" 2>/dev/null)"
+  if [[ -n "$_dev" && "$(cd -P "$_dev/scripts" && pwd)" != "$PROJECT_SCRIPT_DIR" ]]; then
+    PROJECT_DEV_HANDOFF=1 exec "$_dev/scripts/project.sh" "$@"
+  fi
+  unset _dev
 fi
 
 # Release notice for the person at a shell, not for project agents (they'd act on it mid-project).
