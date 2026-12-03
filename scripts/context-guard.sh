@@ -79,7 +79,7 @@ case "$role" in
 esac
 
 if [[ "$role" == "orchestrator" ]]; then
-  distill_how="You can't DISTILL through yourself: write your state (wave, DAG, in-flight agents, pending decisions) to $proj_dir/orchestrator.distill.md, then tell the user you need a fresh orchestrator session that reads it."
+  distill_how="You can't DISTILL through yourself. Ask the user whether to run 'project reset': it dumps every agent and writes a master-distill template; you fill it in, then 'project reset --handoff' boots a fresh orchestrator from it (skill § Pausing and resetting the project). Don't run it without their go-ahead."
 else
   distill_how="Request it now: project prompt orchestrator \"DISTILL — context pressure is high (auto-detected)\". If you're one or two steps from done, finish first instead."
 fi

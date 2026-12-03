@@ -18,6 +18,27 @@
 - **Tune the context guard threshold** — 60% of window is a starting guess (the first absolute 150k threshold caused a distill ping-pong). Also: setup could offer to install the statusline window tap instead of documenting it. Watch real runs: do agents distill at the right time, too early (1M-context agents), or still get compacted? Consider per-role thresholds (the librarian's accumulated summaries are signal, not noise).
 - **Upstream: herdr re-injects tab env on resume** — sessions resumed after a reboot lose `--env HERDR_PROJECT`. The CLI now recovers the project from the state file via `HERDR_PANE_ID`/`HERDR_WORKSPACE_ID`, but herdr persisting per-tab env would fix it for any plugin.
 
+## Hardening (from an outside review of v0.13.0, 2026-11-25)
+
+Already done: context-guard points the orchestrator at `project reset`; `project ask` says whether a timeout means "not delivered" or "still working"; the state file records `backend` and `version` (warning on a backend mismatch, note in `project status` on a version change).
+
+Ranked by impact:
+
+1. **File-based replies for `project ask`.** Today it screen-scrapes the last N lines (`read_trimmed`), so a long answer is cut with no warning, two near-simultaneous asks to one recipient can read each other's answer, and a Claude Code footer change breaks the awk filter with no error. Instead: the prompt carries `[reply → $(project dir)/replies/<id>.md]`, the recipient writes its full answer there, and the asker waits for the file (falling back to `read_trimmed`). Add a per-recipient lock so asks queue. Matters most for successor → `orchestrator@prev` during reset.
+2. **Locked state-file writes.** About 14 `jq > tmp && mv` rewrites (`register`, `assign`, `stop`, `retire`, `checkin`, `dump`, `spinoff`, hosting) can drop each other's updates, e.g. a successor's `retire` racing the orchestrator's `assign`. Route every write through one `state_update` helper. macOS has no `flock`, so use the `mkdir` lock `backend/queue.sh` already uses. Then make the "single writer" line in DESIGN.md true, or drop it.
+3. **Effect checks for key signals, in `project checkin`.** COMPLETE → ticket in review or a relay in the signal log; UNBLOCKED → a new `register`; merged → a librarian ingest entry. If one is missing after N minutes, report it to the user. Don't auto-resend: that adds pings.
+4. **`project doctor`**: print the chosen backend and the env vars that chose it. The mod's `exec` (no `HC_TERMINAL_ID`) and context-guard's silent exit are the cases it would explain.
+5. **Reset improvements.** Append successor ↔ `@prev` Q&A to `reset.qa.md`; the questions show what the template is missing. Before `--handoff`, check "In flight"/"Remaining" against the tracker or task files (every open PR and non-Done ticket should appear). Log the distill's size and the successor's context use after its first plan.
+6. **Test the recovery paths before they're needed.** A backend conformance script (spawn, prompt, wait, read, state, close, prompt-while-blocked, against both backends). Add takeover and `reset --handoff` to `dry-run-project`; they're untested on hc.
+7. **Trim `project-worker/SKILL.md`** to a short core plus references loaded on demand (worktree escape, distill, tester handoff), the way `librarian.md`/`researcher.md` handle hosting.
+8. **Phase reset** for a run that's really several epics: archive one sub-epic's librarian knowledge to a summary, retire its agents, keep the orchestrator. Design first.
+9. **Move the stateful core out of bash** (state file, signal log, queue, reply wait) into a small helper, keeping bash as the command layer over `backend/`. Only if 1–3 make bash painful.
+10. **If others install it:** defer the shared-clone upgrade while a project has live agents, or upgrade only at safe points (`dump`, `reset --handoff`, completion). The recorded `version` is the first step.
+
+Smaller:
+- The panel merges terminal labels and state files; show a disagreement (dead terminal still marked live) instead of guessing. That doubles as a basic stall watchdog.
+- context-guard scans every `~/.herdr/projects/*.json` per Stop event when `HERDR_PROJECT` is unset; archive old state files so this stays cheap.
+
 ## Spike: could the watcher be plain shell? (DOG-504)
 
 **Finding: mostly yes.** Polling, status classification and routing are mechanical. The one real judgment call is small enough to push to the worker.

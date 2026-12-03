@@ -304,11 +304,16 @@ state_file() {
 }
 
 ensure_state() {
-  local f
+  local f started
   f="$(state_file)"
   if [[ ! -f "$f" ]]; then
     echo "error: no project state file at $f — run 'project init' first" >&2
     exit 1
+  fi
+  # A call from the other host picks the other backend and fails confusingly; say why.
+  started="$(jq -r '.backend // empty' "$f" 2>/dev/null)"
+  if [[ -n "$started" && "$started" != "$PROJECT_BACKEND" ]]; then
+    echo "warning: project started on the '$started' backend, but this call chose '$PROJECT_BACKEND' (HC_TERMINAL_ID=${HC_TERMINAL_ID:-unset}, HERDR_ENV=${HERDR_ENV:-unset}). Set PROJECT_BACKEND=$started." >&2
   fi
   echo "$f"
 }
@@ -439,7 +444,9 @@ cmd_init() {
     --arg name "$name" \
     --arg ws "$ws" \
     --arg dev "$dev" \
-    '{project: $name, workspace_id: $ws, agents: {}, created_at: (now | todate)}
+    --arg backend "$PROJECT_BACKEND" \
+    --arg version "$(_toml_version "$PROJECT_SCRIPT_DIR/..")" \
+    '{project: $name, workspace_id: $ws, backend: $backend, version: $version, agents: {}, created_at: (now | todate)}
      + (if $dev != "" then {dev: $dev} else {} end)' \
     > "$f"
   echo "project initialized: $name → $f" >&2
@@ -881,7 +888,14 @@ cmd_ask() {
   local prompt_exit=$?
 
   if [[ $prompt_exit -ne 0 ]]; then
-    echo "error: prompt failed — $prompt_result" >&2
+    case "$prompt_result" in
+      *agent_blocked*|*"queued messages not yet delivered"*)
+        echo "not delivered: $role is not accepting input (waiting on the user, or earlier messages are queued). Nothing was sent. Ask again later, or 'project prompt $role ...' to queue it without waiting for a reply." >&2 ;;
+      *[Tt]imeout*|*"timed out"*)
+        echo "still working: $role got the question but hadn't finished after $(( timeout / 1000 ))s. Don't re-send it. Read the answer later with 'project read $role', or ask with a longer --timeout next time." >&2 ;;
+      *)
+        echo "error: prompt failed — $prompt_result" >&2 ;;
+    esac
     exit 1
   fi
 
@@ -972,6 +986,12 @@ cmd_status() {
   name="$(read_field "$f" "project")"
   dev="$(read_field "$f" "dev")"
   echo "Project: $name${dev:+  [DEV $dev]}"
+  local started_v cli_v
+  started_v="$(read_field "$f" "version")"
+  cli_v="$(_toml_version "$PROJECT_SCRIPT_DIR/..")"
+  if [[ -n "$started_v" && -n "$cli_v" && "$started_v" != "$cli_v" ]]; then
+    echo "note: started on v$started_v, CLI is now v$cli_v; agents booted earlier may follow older skill text"
+  fi
   echo "─────────────────────────────────"
 
   local roles
