@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.0
+
+- **Projects panel: agents are labeled by what they're doing.** A worker named `sierra - lowercase emails` shows as **lowercase emails**, with `sierra` dimmed beside it, instead of the role name and ticket key. Fixed roles still show their role name; a worker with no purpose in its name falls back to its ticket key.
+- **Recycle moved to a right-click menu** on each live agent in the Projects panel (it still asks to confirm). Recycle distills the agent and restarts it from that distill.
+
 ## 0.15.0
 
 - **Context pressure on the orchestrator now points at `project reset`.** The context guard's nudge tells the orchestrator to ask you whether to run `project reset` (dump agents, fill in the master distill, `project reset --handoff`), instead of hand-writing `orchestrator.distill.md`. It still won't reset without your go-ahead.
