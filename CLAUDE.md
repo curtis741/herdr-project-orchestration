@@ -102,7 +102,7 @@ Skills must also be **tracker-agnostic**. Don't reference specific tools (e.g. "
 
 ## Releasing
 
-- Version lives in `herdr-plugin.toml` (single source of truth). Minor bump when running agents behave differently (signals, boot, roles); patch for fixes.
-- Release with `scripts/release.sh <major|minor|patch> "<summary>" <<'EOF'` + the CHANGELOG bullets on stdin (`--dry-run` to preview). It bumps the version, adds the entry, commits `Release X.Y.Z: <summary>`, tags `vX.Y.Z` and pushes main with the tag. The tag is what ships it: installs move to the newest `v*` tag (`project update`, the daily check), never to `main`.
+- Version lives in `herdr-plugin.toml` (single source of truth). Releases are minor unless the user asks for a patch.
+- Release with `scripts/release.sh <<'EOF'` + the CHANGELOG bullets on stdin. Minor by default; pass `patch` only when the user says so (`--dry-run` to preview). It bumps the version, adds the entry, commits `Release X.Y.Z: <first bullet's bold lead>`, tags `vX.Y.Z` and pushes main with the tag. The tag is what ships it: installs move to the newest `v*` tag (`project update`, the daily check), never to `main`.
 - `CHANGELOG.md` entries are sent to the running orchestrator on `herdr plugin update` — only include changes that affect behavior of running agents (new commands, changed signals, skill changes). Internal cleanup, repo structure, or dev tooling changes don't belong. The orchestrator does not fan out updates to other agents — workers are short-lived and pick up new skills on recycle; long-lived agents get recycled at the user's discretion.
 - After any batch of changes, run a fresh subagent to audit for identifiable information (company names, internal URLs, repo paths, product names). Repeat until it comes back clean. The audit agent should have no prior context about what was there.
