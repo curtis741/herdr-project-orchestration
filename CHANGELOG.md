@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0
+
+- **Single-shot boot: an agent's first task is its whole job.** `project register` no longer sends READY, and no assignment message follows a spawn. Workers boot with `Ticket: <key>` (or `Task: <path>` without a tracker), the worktree, and an optional `Context: <path>`, and read the ticket or task file themselves. The orchestrator doesn't read or paste ticket text. A promoted role's assignment is its handoff file. A tester gets the path of the worker's test brief in `$(project dir)/briefs/`. Promoting the watcher no longer messages the workers. A `project recycle` successor skips the boot steps its predecessor already did.
+- **Brief by reference.** Whoever has the context writes it once (ticket, task file, handoff, brief) and everyone else passes the key or path. Don't paste briefs into prompts.
+- **`DOG-` projects get their goal from the label**, like `WORK-` ones (`project start DOG-<n> "<goal>"`). Before, the orchestrator had no goal and stopped to ask.
+
 ## 0.13.1
 
 - **One sender tag instead of `FROM(role):`.** On the Herdr app, hc already wraps agent messages in `<hc from="<addr> <project>-<role>">…</hc>`, so the CLI no longer adds `FROM(role):` (it was doubled). On classic Herdr the CLI wraps them in `<project from="<role>">…</project>`. A message queued for a blocked agent and delivered later by a `dlv-` courier carries `<project from>` inside the courier's `<hc>` tag; the inner one is the sender. No tag still means a human. `[to <role>] ` for hosted roles now sits inside the tag.
