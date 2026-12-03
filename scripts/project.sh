@@ -500,11 +500,12 @@ cmd_start() {
   local root_pane="$pane_id"
   export HERDR_PROJECT="$name"
   _pre_start() { cmd_register orchestrator "$1" "$3"; }
-  # A ticketless project's goal is its label; pass it along so the orchestrator starts from it.
+  # A ticketless or dogfood project's goal is its label; pass it along so the orchestrator
+  # starts from it.
   local task="/start-project $name"
-  if [[ "$(echo "$name" | tr '[:upper:]' '[:lower:]')" == work-* && "$label" != "$name" ]]; then
-    task="$task $label"
-  fi
+  case "$(echo "$name" | tr '[:upper:]' '[:lower:]')" in
+    work-*|dog-*) [[ "$label" == "$name" ]] || task="$task $label" ;;
+  esac
   _spawn_agent --pre-task _pre_start --root "$root_pane" --echo "$ws_id" "$PWD" "orchestrator" "$name" orchestrator "$task" -n orchestrator
   echo "orchestrator agent started in $pane_id" >&2
   [[ "$SPAWN_RC" -eq 0 ]] || exit "$SPAWN_RC"
