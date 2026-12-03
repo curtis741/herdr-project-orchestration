@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.0
+
+- **Context pressure on the orchestrator now points at `project reset`.** The context guard's nudge tells the orchestrator to ask you whether to run `project reset` (dump agents, fill in the master distill, `project reset --handoff`), instead of hand-writing `orchestrator.distill.md`. It still won't reset without your go-ahead.
+- **`project ask` says why a wait failed.** "not delivered": the recipient was blocked, so nothing was sent. "still working": the question arrived but the turn didn't finish in time. Don't re-send it; read the answer later with `project read <role>`.
+- **The state file records the backend and version a project started on.** A CLI call that picks the other backend warns and names the variable to set (`PROJECT_BACKEND`). `project status` notes when the CLI version has changed since the project started. Projects started before this have neither field and get no warnings.
+- **Spinoffs register under the worker's own name** (on the Herdr app they registered as `<project>-<name>`, which caused name collisions, refused prompts and a cap that counted stopped workers), and the default repo now resolves correctly inside a submodule. Pass `--repo <path>` when the fix lives in another repo or a submodule.
+
 ## 0.14.0
 
 - **Single-shot boot: an agent's first task is its whole job.** `project register` no longer sends READY, and no assignment message follows a spawn. Workers boot with `Ticket: <key>` (or `Task: <path>` without a tracker), the worktree, and an optional `Context: <path>`, and read the ticket or task file themselves. The orchestrator doesn't read or paste ticket text. A promoted role's assignment is its handoff file. A tester gets the path of the worker's test brief in `$(project dir)/briefs/`. Promoting the watcher no longer messages the workers. A `project recycle` successor skips the boot steps its predecessor already did.
