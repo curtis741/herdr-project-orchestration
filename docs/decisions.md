@@ -89,4 +89,8 @@ Findings from real epic runs that have been worked into skills or DESIGN.md.
 
 Findings not yet worked into skills. Move to "Applied" after routing.
 
-(None pending.)
+- **Dev-mode test of single-shot boot (dry run + dog-901).** No READY anywhere, no worker → orchestrator message at boot, no assignment PROMPT after a spawn. Workers read `Task: <path>` and the worker skill themselves. Leftovers found on the way:
+  - `project start` pre-registers the orchestrator, and the skill's register step registers it again (two REGISTER lines, no signal). Harmless; the skill step only matters for an in-session `/start-project`.
+  - Step 4a says `.worktrees/` is "already gitignored". It isn't in this repo; the orchestrator added it to `.git/info/exclude`.
+  - `project cleanup` finds the repo through `git rev-parse --git-common-dir`, so from a linked worktree (a second checkout) it scans the main checkout's `.worktrees/`, not the one the project runs in.
+  - Dry run: `project register orchestrator` hosts the librarian, so the dry run's `spawn librarian` logs as a PROMOTE. Harmless, but the log reads oddly.
