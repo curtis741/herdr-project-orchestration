@@ -158,14 +158,22 @@ elif [[ "$old_version" != "$new_version" ]]; then
   # Notify running orchestrators (through the project CLI — no direct herdr calls);
   # nothing to say when the CHANGELOG has no entries for this range
   if [[ -n "$changes" && -d "$PROJECTS_DIR" ]]; then
+    notified_panes=" "
     for state_file in "$PROJECTS_DIR"/*.json; do
       [[ -f "$state_file" ]] || continue
-      project_name=$(jq -r '.project // empty' "$state_file" 2>/dev/null || true)
+      # Skip closed and paused projects: their recorded orchestrator pane may now be some
+      # other session (an in-session dry run leaves the user's own terminal recorded there).
+      project_name=$(jq -r 'select((.closed_at // .paused_at) == null) | .project // empty' "$state_file" 2>/dev/null || true)
       [[ -n "$project_name" ]] || continue
+
+      # One note per pane, even if several projects record the same orchestrator pane
+      orch_pane=$(jq -r '.agents.orchestrator.pane_id // empty' "$state_file" 2>/dev/null || true)
+      [[ -n "$orch_pane" && "$notified_panes" == *" $orch_pane "* ]] && continue
 
       # Only notify an orchestrator that is actually alive
       orch_status=$("$PLUGIN_DIR/scripts/project.sh" --project "$project_name" status orchestrator 2>/dev/null || true)
       case "$orch_status" in ""|stopped|unreachable|unknown) continue ;; esac
+      [[ -n "$orch_pane" ]] && notified_panes+="$orch_pane "
 
       "$PLUGIN_DIR/scripts/project.sh" --project "$project_name" prompt orchestrator \
         "PLUGIN UPGRADE — project-orchestration v$old_version → v$new_version. Changes since v$old_version:
