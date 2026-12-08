@@ -1376,6 +1376,12 @@ classify_role() {
 
 cmd_feedback() {
   local observation="$*"
+  case "${1:-}" in
+    -h|--help)
+      echo "usage: project feedback \"<observation>\""
+      echo "Appends the observation to $(feedback_file), tagged with this project and your role."
+      return 0 ;;
+  esac
   if [[ -z "$observation" ]]; then
     echo "usage: project feedback \"<observation>\"" >&2
     exit 1
