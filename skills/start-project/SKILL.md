@@ -502,7 +502,7 @@ When the user asks for status, report this ledger. Use numbered lists per your w
 
 ## Project working dir
 
-`project dir` (`~/.herdr/projects/<project>/`) is the shared working directory for all agents — test plans, context files, cross-agent learnings, reusable test scripts, distill files, research.md, feedback.md. Anything that isn't committed and only lives for the project's lifecycle goes here, not in session scratchpads or worktrees. When briefing an agent on something larger than a few lines, write it there and send the path instead of pasting it into a prompt.
+`project dir` (`~/.herdr/projects/<project>/`) is the shared working directory for all agents — test plans, context files, cross-agent learnings, reusable test scripts, distill files, research.md. Anything that isn't committed and only lives for the project's lifecycle goes here, not in session scratchpads or worktrees. When briefing an agent on something larger than a few lines, write it there and send the path instead of pasting it into a prompt.
 
 ## Logging feedback
 
@@ -512,7 +512,7 @@ When you observe something that should change in the skills (a gap, a broken sig
 project feedback "Worker alpha sent COMPLETE but librarian didn't relay to watcher for 3 minutes. Signal routing gap?"
 ```
 
-This appends a timestamped, role-attributed entry to the project's feedback file (`~/.herdr/projects/<project>/feedback.md`). A separate session reviews and routes findings to skills later.
+This appends a timestamped entry, tagged with the project and your role, to the feedback log every project shares (`~/.herdr/projects/feedback.md`). A separate session reviews and routes findings to skills later.
 
 Editing skill files mid-epic bloats your context and risks inconsistency across running agents who loaded the old version.
 

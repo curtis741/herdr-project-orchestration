@@ -1356,8 +1356,10 @@ cmd_log_decision() {
   echo "logged: DECISION:${decision_type}"
 }
 
+# One feedback log for every project, outside the project dirs: it outlives
+# the project, and whoever triages it reads one file.
 feedback_file() {
-  echo "$(project_dir)/feedback.md"
+  echo "$PROJECTS_DIR/feedback.md"
 }
 
 classify_role() {
@@ -1392,7 +1394,10 @@ cmd_feedback() {
   ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   local fb
   fb="$(feedback_file)"
-  printf '\n## %s — %s (%s)\n%s\n' "$ts" "$caller" "$role_type" "$observation" >> "$fb"
+  local proj
+  proj="$(resolve_project)"
+  mkdir -p "$PROJECTS_DIR"
+  printf '\n## %s — %s/%s (%s)\n%s\n' "$ts" "$proj" "$caller" "$role_type" "$observation" >> "$fb"
   log_signal "$caller" "-" "FEEDBACK" "$observation"
   echo "logged feedback to $fb"
 }
@@ -1662,52 +1667,29 @@ cmd_checkin() {
   echo
 
   # --- Feedback ---
-  local proj_dir="$PROJECTS_DIR/$(resolve_project)"
-  local fb="$proj_dir/feedback.md"
+  # The log is shared across projects; count this project's entries.
+  local fb
+  fb="$(feedback_file)"
   if [[ -f "$fb" ]]; then
-    echo "▸ Feedback"
-    echo "────────────────────────────────────────────────"
-    if [[ -n "$cutoff" ]]; then
-      local fb_count=0
-      local fb_entries=""
-      local current_header="" current_body=""
-      while IFS= read -r line; do
-        if [[ "$line" =~ ^##\  ]]; then
-          if [[ -n "$current_header" && -n "$current_body" ]]; then
-            local header_ts
-            header_ts=$(echo "$current_header" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' || true)
-            if [[ -z "$header_ts" || "$header_ts" > "$cutoff" || "$header_ts" == "$cutoff" ]]; then
-              fb_entries="${fb_entries}  ${current_header}\n    ${current_body}\n"
-              fb_count=$((fb_count + 1))
-            fi
-          fi
-          current_header="${line## }"
-          current_body=""
-        elif [[ -n "$current_header" && -n "$line" ]]; then
-          current_body="$line"
-        fi
-      done < "$fb"
-      # Flush last entry
-      if [[ -n "$current_header" && -n "$current_body" ]]; then
-        local header_ts
-        header_ts=$(echo "$current_header" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' || true)
-        if [[ -z "$header_ts" || "$header_ts" > "$cutoff" || "$header_ts" == "$cutoff" ]]; then
-          fb_entries="${fb_entries}  ${current_header}\n    ${current_body}\n"
-          fb_count=$((fb_count + 1))
-        fi
-      fi
-      if [[ $fb_count -eq 0 ]]; then
-        echo "  No new feedback since last check-in."
+    local fb_proj fb_count
+    fb_proj="$(resolve_project)"
+    fb_count=$(awk -v p="$fb_proj" -v c="$cutoff" '
+      /^## / {
+        if (index($0, " — " p "/") == 0) next
+        ts = $2
+        if (c == "" || ts >= c) n++
+      }
+      END { print n + 0 }' "$fb")
+    if [[ "$fb_count" -gt 0 ]]; then
+      echo "▸ Feedback"
+      echo "────────────────────────────────────────────────"
+      if [[ -n "$cutoff" ]]; then
+        echo "  $fb_count new feedback entries in $fb"
       else
-        echo "  $fb_count feedback entry/entries:"
-        printf '%b' "$fb_entries"
+        echo "  $fb_count feedback entries in $fb"
       fi
-    else
-      local total
-      total=$(grep -c '^## ' "$fb" 2>/dev/null || echo "0")
-      echo "  $total total feedback entries. Use --since to filter."
+      echo
     fi
-    echo
   fi
 
   # --- Recommendations ---

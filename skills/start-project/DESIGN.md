@@ -270,7 +270,7 @@ This follows signal economy: fanning the same CHANGELOG to N agents burns tokens
 
 ### Project working dir
 
-`~/.herdr/projects/<project>/` (printed by `project dir`) is the shared, uncommitted working directory for every agent in the project: research.md, feedback.md, distill files, test plans, context notes, cross-agent learnings, reusable test scripts. It lives exactly as long as the project. This replaces session scratchpads (which vanish between sessions and are invisible to other agents) and worktree-local files (which pollute git and die with the worktree). Files are role-prefixed to avoid collisions. Durable shared files are also a token-quality tool: pass a path instead of pasting content through signals.
+`~/.herdr/projects/<project>/` (printed by `project dir`) is the shared, uncommitted working directory for every agent in the project: research.md, distill files, test plans, context notes, cross-agent learnings, reusable test scripts. It lives exactly as long as the project. This replaces session scratchpads (which vanish between sessions and are invisible to other agents) and worktree-local files (which pollute git and die with the worktree). Files are role-prefixed to avoid collisions. Durable shared files are also a token-quality tool: pass a path instead of pasting content through signals. The one exception is `project feedback`: it writes to `~/.herdr/projects/feedback.md`, a single log shared by every project, so findings outlive the project and the maintainer triages one file.
 
 ### State recovery via project state file
 

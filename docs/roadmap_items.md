@@ -1,6 +1,6 @@
 # Roadmap Items
 
-Input hopper for the next dogfood run. The researcher reads this plus any `~/.herdr/projects/<project>/feedback.md` files from real sessions, then scopes tasks from them.
+Input hopper for the next dogfood run. The researcher reads this plus `~/.herdr/projects/feedback.md`, the feedback log every project writes to, then scopes tasks from them.
 
 ## From DOG-001 dogfood (2026-11-15)
 

@@ -64,7 +64,7 @@ Use this when testing orchestration changes on this repo.
 ## How to refine skills
 
 1. **Run a project** with `/start-project` — observe what breaks, what's awkward, what's missing
-2. **Log findings** as bullets in the "Feedback — New" section of `docs/decisions.md`
+2. **Log findings** as bullets in the "Feedback — New" section of `docs/decisions.md`. Agents' own `project feedback` entries land in `~/.herdr/projects/feedback.md` (one log for every project, each entry tagged `<project>/<agent>`); triage it here too and delete entries once routed
 3. **In a separate session** in this repo, route each finding:
    - Behavioral rule for a role → that role's `SKILL.md`
    - System-level design decision → `skills/start-project/DESIGN.md`
