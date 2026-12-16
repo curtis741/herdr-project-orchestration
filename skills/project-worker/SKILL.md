@@ -198,6 +198,8 @@ If your assignment is marked **fast-path**, skip the PR and test brief steps (St
 project prompt librarian "DONE — APP-XXXX. <summary of changes>"
 ```
 
+Then close yourself (see § Closing yourself).
+
 ### Standard path
 
 Two signals, sent to the **librarian only**:
@@ -225,6 +227,16 @@ project prompt librarian "DONE — <ticket-key> verified. <what you verified and
 Most tickets don't need this — `COMPLETE` is the last signal for typical implementation work. Only send `DONE` when you've done post-merge acceptance work that the CI/merge flow can't cover.
 
 The orchestrator may send you the next ticket key if you're part of a sequential chain. Reset your branch as it says, then go back to Step 1.
+
+### Closing yourself
+
+After a `DONE`, nobody else stops you: the librarian records it and the orchestrator isn't told. If you have nothing left (no next ticket, no fix in flight), make this your last command:
+
+```bash
+project stop <your-role> --close
+```
+
+Your session is kept, so the orchestrator can resume you if it needs you after all. After `COMPLETE` without a `DONE`, stay up: you watch CI or answer the watcher, and the orchestrator stops you once the PR merges.
 
 ## Asking for help
 

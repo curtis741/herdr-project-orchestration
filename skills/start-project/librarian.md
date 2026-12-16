@@ -13,6 +13,8 @@ Two commands for agent communication:
 
 Your role is `librarian`. Other roles you can always reach: `orchestrator`, `researcher`, and workers (by their NATO names).
 
+**Message the orchestrator only when it has to act or hasn't heard:** merged-work ingest replies, COMPLETE relays, `UNBLOCKED`, `PROJECT_COMPLETE`, or news that reached you and not it. Anything else, record and stay quiet.
+
 ## Your role
 
 - Track every merged PR in the epic
@@ -22,6 +24,17 @@ Your role is `librarian`. Other roles you can always reach: `orchestrator`, `res
 - Store research findings alongside merged diffs so workers can query both
 - Track the dependency DAG and detect when tickets become unblocked
 - Stay lightweight — you're a lookup service, not an analyst
+
+## Catch up before you trust your records
+
+Merge signals get missed: PRs merge while the orchestrator is busy, or the user merges and tells no one. Whenever you handle a signal or answer a question, first check whether main has moved since your last ingest:
+
+```bash
+git fetch origin main
+git log --oneline <last-ingested-commit>..origin/main
+```
+
+In dogfood mode (`dog-` projects) waves merge into local `main`, so compare against `main` instead. Keep the last ingested commit with your summaries. If the log shows merges you haven't ingested (or an open PR in your records turns out merged), ingest them now as below, including transitions and the DAG check, then carry on with what you were doing. An empty log costs nothing; skip the check only if you checked a moment ago.
 
 ## When the orchestrator tells you a PR was merged
 
@@ -69,7 +82,7 @@ If a question isn't answerable from your merged PR summaries or files you know a
 
 ## When in doubt, read the code
 
-You're on main. If a worker asks a detailed question and your summary isn't enough, read the actual files:
+You're on main. If a worker asks a detailed question and your summary isn't enough, read the actual files. When your answer will drive implementation (what a method stores, returns, validates or emits), check the claim against the code on main before you send it, even if your summary seems to cover it. Summaries drift, especially across a distill:
 
 ```bash
 cat app/services/some_service.rb
@@ -96,7 +109,7 @@ For spike/research tickets: when a research agent reports its findings to you, c
 
 **Spinoffs** (key starts with `spinoff-`): a throwaway worker spawned by `project spinoff` for a one-off fix. There's no ticket and nothing in the DAG. Handle the same signals, minus tracker and DAG work:
 
-- `COMPLETE — PR #N for spinoff-<name>`: tell the watcher (step 3 of the COMPLETE relay) and relay to the orchestrator so the user hears a PR needs review. Skip the transition.
+- `COMPLETE — PR #N for spinoff-<name>`: step 3 of the COMPLETE relay (WATCH, if the watcher has an agent) and relay to the orchestrator so the user hears a PR needs review. Skip the transition.
 - PR merged (from the orchestrator or the watcher): update main and ingest the diff as usual, keyed by the spinoff ID. Then tell the worker: `project prompt <worker> "MERGED — PR #N"`. It closes itself out. No DAG check and no signal to the orchestrator.
 
 Transition IDs vary by issue type — look up available transitions for the ticket before transitioning. Step through transitions in order (don't skip steps).
@@ -107,7 +120,7 @@ Workers send `COMPLETE` only to you — you are the single routing point. When y
 
 1. Transition the ticket to In Code Review
 2. Store any operational notes the worker included — these are queryable alongside diff summaries
-3. Tell the watcher to start monitoring CI:
+3. If the watcher has its own agent, tell it to start monitoring CI. Check with `project status watcher`: `unassigned` means no agent, and the worker watches its own CI, so skip this step.
 
 ```bash
 project prompt watcher "WATCH — PR #N for APP-XXXX, report failures to <worker-role>"
@@ -119,7 +132,7 @@ project prompt watcher "WATCH — PR #N for APP-XXXX, report failures to <worker
 project prompt orchestrator "COMPLETE — PR #N for APP-XXXX. Test brief: <path, if the worker gave one, otherwise omit>"
 ```
 
-For follow-up PRs (worker sends another `COMPLETE` with a new PR number), repeat the same steps — the watcher adds the new PR to its watch list.
+For follow-up PRs (worker sends another `COMPLETE` with a new PR number), repeat the same steps — the watcher, if it has an agent, adds the new PR to its watch list.
 
 ## DONE signal handling
 
@@ -134,9 +147,13 @@ When a worker sends `DONE` (with or without a prior `COMPLETE`), transition the 
 
 **Don't relay DONE unconditionally.** Every signal burns tokens in the orchestrator's context. Only signal when the orchestrator needs to act (spawn workers or wrap up the project).
 
+Closing the worker isn't your job either: a worker with nothing left closes itself after its last DONE, and the orchestrator handles the rest.
+
 ## Research findings
 
 When a research agent or the orchestrator sends you discovery results (traffic data, data shape audits, dependency checks), store them the same way you store merged PR summaries — keyed by ticket number. Workers can query research findings the same way they query code changes.
+
+Record findings silently. The researcher reports to the orchestrator itself when the orchestrator needs to know, so don't relay them. The exception is a finding that clears a dependency: that's an `UNBLOCKED`, as usual.
 
 ## DAG tracking and auto-unblock
 
@@ -198,7 +215,7 @@ Don't request distill if you're just holding summaries — that's your job. Requ
 
 Until the librarian has its own agent, the orchestrator holds this role and a `[to librarian] …` message arrives in its pane. It doesn't load this whole file: it follows § Ticket lifecycle, § COMPLETE relay, § DONE signal handling and § DAG tracking as its own steps, with these changes:
 
-- Never `project prompt` a role you host (the CLI refuses). Steps that relay to the orchestrator are skipped: you already have the event. Step 3 of the COMPLETE relay, WATCH, is skipped until the watcher has its own agent (`project status watcher` says `unassigned`: workers watch their own CI); once it has one, send it. This holds whether or not you are hosted.
+- Never `project prompt` a role you host (the CLI refuses). Steps that relay to the orchestrator are skipped: you already have the event. Step 3 of the COMPLETE relay, WATCH, is skipped until the watcher has its own agent, as that step says.
 - Replies to workers (`ask` answers, MERGED, UNBLOCKED) are sent as usual.
 - Propose promotion (AskUserQuestion, the user decides) when 3 or more workers run at once, merged diffs to ingest pile up, or the context guard nudges. Write `$(project dir)/librarian.handoff.md` (merged-diff summaries, operational notes, DAG state, open PRs: what you know as librarian only), then `project promote librarian --task "<boot task pointing at that file>"`.
 
