@@ -53,7 +53,7 @@ Read your task from the reference in your boot prompt: the ticket from the track
 
 Load the appropriate codebase context:
 
-Read `CLAUDE.md` at the repo root. If the repo has sub-project or package-specific CLAUDE.md files, load those for the areas you'll touch.
+Read `CLAUDE.md` at the repo root. If the repo has sub-project or package-specific CLAUDE.md files, load those for the areas you'll touch. When the repo's instructions map areas of code to context files (a table, a list, "see X when working on Y"), load the file for every area you change, whatever trigger the mapping names. A row keyed on a phrase for the user to say still applies to you when you edit that area.
 
 ## Step 2: Signal start and set up
 
@@ -100,6 +100,8 @@ Before writing code:
 
 When you're uncertain about approach, scope, or intent, use `AskUserQuestion` with concrete options rather than guessing. A wrong guess costs more than a question — corrections ripple through signals to other agents.
 
+Push back on suggestions that don't fit. Before adopting a name or structure the user (or another agent) suggests, check it against the code it sits beside: the namespace, naming and layout of what it pairs with. If it doesn't fit, say so and propose what would, before writing it in.
+
 Keep the plan in your head, not in a document. Only create a plan doc if the implementation spans 5+ files and you need the user to confirm the approach.
 
 ## Step 4: Implement
@@ -109,6 +111,8 @@ Follow all codebase conventions from CLAUDE.md. Don't add dependencies without f
 ## Step 5: Test
 
 Write tests following the repo's testing conventions (from CLAUDE.md). Run the tests you wrote and any linters. Fix failures before proceeding.
+
+Other workers run tests in the same repo at the same time. If the tests use a shared resource (a test database, a fixed port, a temp dir), use the repo's per-process isolation (e.g. a per-worker database name or env), one per role, so parallel runs don't clobber each other. Flaky failures that pass alone are the symptom. If you write a test brief, say which isolation you used.
 
 ## Step 6: Commit and push
 
@@ -245,9 +249,10 @@ Use `project prompt <role> <message>` to message any agent directly — don't ju
 - **Technical question about another worker's code:** `project ask librarian "..."` (use `ask` to get the reply in your context)
 - **"I need to know this"** — a domain question you need answered to continue (data schemas, external APIs, protocol mechanics): `project research "..."` — async, non-blocking. The answer comes back as a prompt to you when it's ready. Keep working on what you can in the meantime.
 - **"I think we have a problem here"** — something looks wrong or missing but isn't yours to solve (a gap in another system, a missing upstream dependency, a suspected bug outside your ticket): `project punt "<problem + what you saw>"`. The researcher owns it from there — it investigates and acts (ticket, orchestrator, user). Nothing comes back to you unless it changes your ticket. Don't relay its findings to the user yourself.
-- **Blocked on a decision:** `project prompt orchestrator "BLOCKED — <reason>"` — it escalates to the user.
+- **Only the user can unblock you** (access to grant, an approval, a decision the code can't settle): ask them yourself, right then, in your own pane with `AskUserQuestion`. Don't send status updates for the orchestrator to relay; every hop is a chance to lose the message. The orchestrator gets one line at most, `BLOCKED — <reason, waiting on the user>`, and only if the wait will be long enough to matter to the project.
 - **CI is failing:** Run `project status watcher`. If it says `unassigned`, the watcher has no agent yet: watch your own PR's CI after `COMPLETE` (check periodically, e.g. with `ScheduleWakeup`) and fix failures yourself. Once the watcher has its own agent, it monitors your PRs and reports failures to you directly. Fix, push, and it rechecks. Either way, if you notice a failure no one reported, fix and push.
 - **Related work you discover:** Use judgment based on PR blast radius. A small fix that unblocks your ticket (adding a gem, fixing a broken helper) — just do it, mention it in the PR. A separate unit of work that changes the project plan (moving controllers, refactoring a shared service, work other tickets will depend on) — `project prompt orchestrator "SCOPE — <one line>"` and let it route the work to a follow-up ticket or another worker. Write longer reasoning to a file in `$(project dir)` and send the path instead.
+- **Approach changes, goal doesn't:** a new way to reach the same goal (often agreed with the user mid-ticket) is your business, not a SCOPE. Nobody upstream needs the how. The one exception is state: if the change invalidates a PR you already reported COMPLETE, close it and send the librarian one line: `project prompt librarian "STARTING — <ticket-key> again: PR #<N> closed, new approach, new PR to follow"`. That puts the ticket back in progress (no tracker: set your task file back to `in-progress` too). Then send COMPLETE again with the new PR.
 - **A scoped problem outside your ticket that just needs fixing** (you know what's wrong and roughly where, and it isn't worth a ticket), **even in another repo** (`--repo <path>`): spin it off instead of carrying it. It doesn't go through the orchestrator. See § Spinning off a fix.
 
 ## Spinning off a fix
