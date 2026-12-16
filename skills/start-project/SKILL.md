@@ -369,7 +369,9 @@ When a worker is `blocked`:
 
 ## Step 6: Worker finished
 
-When a worker's PR has merged (the merge steps at the end of Step 5a), or a worker with no PR (fast-path, dogfood) sends DONE, decide its fate in one pass: reuse or shut down. A worker with post-merge work stays up until its DONE.
+When a worker's PR has merged (the merge steps at the end of Step 5a), decide its fate in one pass: reuse or shut down. A worker with post-merge work stays up until its DONE.
+
+**A worker that ends on DONE** (fast-path, dogfood, post-merge work) closes itself when it has nothing left (project-worker § Closing yourself), and the librarian doesn't relay the DONE, so there's usually nothing for you to do. If you do want it for a next ticket, resume it (6c) and assign the ticket (6b); otherwise leave it closed.
 
 **COMPLETE is not finished.** It means a PR is open, not that the work is done. The worker stays up for CI fixes (it watches its own CI while the watcher is unassigned), tester findings and review comments. Never stop a worker on COMPLETE.
 

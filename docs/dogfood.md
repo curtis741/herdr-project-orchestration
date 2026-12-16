@@ -53,23 +53,24 @@ Worker branches to merge:
   - dog-002 (worker bravo): <one-line summary>
 
 Steps:
-1. git fetch origin
-   git rev-parse --verify --quiet refs/heads/dog-xxxx-wave-N-review \
+1. git rev-parse --verify --quiet refs/heads/dog-xxxx-wave-N-review \
      && { echo "dog-xxxx-wave-N-review already exists: stale branch"; exit 1; }
-   git checkout -b dog-xxxx-wave-N-review origin/main
+   git checkout -b dog-xxxx-wave-N-review main
    If the branch already exists, stop. Don't reuse, reset or delete it:
    signal the orchestrator "BLOCKED — dog-xxxx-wave-N-review already exists"
    and wait.
 2. For each branch: git merge <branch> (resolve conflicts if any)
 3. Review the combined diff: git diff main..HEAD
 4. Check: do the changes cohere? Any obvious conflicts or regressions?
-5. If good: git checkout main && git merge dog-xxxx-wave-N-review --ff-only
+5. If good: git -C <primary checkout> merge --ff-only dog-xxxx-wave-N-review
+   (main is checked out in the primary checkout, so `git checkout main`
+   fails from your worktree)
 6. Signal the orchestrator: "Wave N merged to main. Summary: <what changed>"
 
 If there are problems, signal the orchestrator with what's wrong and which worker needs to fix it.
 ```
 
-The review branch is named after the project key (`dog-902-wave-2-review`, not `wave-2-review`), so a branch left over from another dogfood project can't collide with it. If it exists anyway, it's left from an earlier run of this project. Reusing it would review stale commits, so the reviewer stops and asks. The same goes for the orchestrator if it creates the reviewer's worktree on the review branch: check that the branch doesn't exist first, and run `git worktree add -b` on its own, not chained with `;` or `||` where a failure goes unseen.
+The review branch starts from local `main`, not `origin/main`: waves merge into local main, so an earlier wave may not be pushed yet. It's named after the project key (`dog-902-wave-2-review`, not `wave-2-review`), so a branch left over from another dogfood project can't collide with it. If it exists anyway, it's left from an earlier run of this project. Reusing it would review stale commits, so the reviewer stops and asks. The same goes for the orchestrator if it creates the reviewer's worktree on the review branch: check that the branch doesn't exist first, and run `git worktree add -b` on its own, not chained with `;` or `||` where a failure goes unseen.
 
 ## Librarian behavior in dogfood mode
 
