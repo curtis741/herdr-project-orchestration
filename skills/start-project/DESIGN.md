@@ -208,7 +208,7 @@ Worktrees are the isolation mechanism for concurrent workers. Clear lifecycle ru
 - `project cleanup` removes orphans and runs `git worktree prune` to clean up git's internal bookkeeping. An orphan with uncommitted changes is kept and reported, never forced.
 - Scope: only the project's own worktrees, `.worktrees/<project>/*`. Worktrees from before namespacing (`.worktrees/<ticket>/`) count as the project's only when the state file assigned that ticket, or the name starts with `<project>-`. Anything else in `.worktrees/` belongs to another project and is never touched.
 - It resolves the checkout from where it runs (the worktree's enclosing checkout, not the repo's main one), so it works from a linked checkout. `--repo <path>`, repeatable, covers a project that spans repos.
-- The orchestrator should run cleanup at project start (before spawning wave 1) to clear debris from previous runs, and at project end.
+- The orchestrator runs cleanup at project start (before spawning wave 1) to clear debris from previous runs; `project finish` runs it at project end.
 
 **What workers must not do:**
 - Create or remove their assigned worktree — that's the orchestrator's job. A scratch worktree a worker makes for itself (to look at another branch, say) goes under `.worktrees/<project>/`, so `project finish` finds it.
