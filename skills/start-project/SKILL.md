@@ -66,6 +66,8 @@ Use `AskUserQuestion` to confirm the plan — present the key decisions (wave gr
 
 Put the staffing in one line in that question's lead text: "Starting small: I host librarian and researcher, and workers watch their own CI. I'll suggest adding an agent when it's needed." For a no-tasks epic: "No tasks yet, so I'll promote a researcher now to fill them in; I host the librarian, and workers watch their own CI."
 
+**Adopted roles.** If `project status` lists a role as `adopted`, a session that already held that role's context joined the project before it started (`project adopt`). Name it in the staffing line ("the researcher you adopted gets its own agent"): it's promoted in Step 3 (§ Adopted roles) without a separate question. An adopted researcher stands in for the no-tasks researcher. For an adopted worker, the plan question also asks which ticket it holds.
+
 ## Step 2: Determine repo mapping
 
 Check each ticket's labels, components, or description for which repo it targets. If the epic spans multiple repos, map each ticket to its repo path based on the labels. Example:
@@ -136,7 +138,20 @@ You route work. You don't need to know what's in it. Whoever has the context wri
 - Hand-offs between roles you host are your own steps. Don't message a role you host: the CLI refuses it (`error: you host '<role>' yourself`). Wherever this skill says to prompt or ask the librarian or researcher, do that role's work yourself until the role has its own agent.
 - Nobody signals an unassigned role: `project prompt watcher …` fails at once (`has no agent — do it yourself`). Until the watcher has its own agent, each worker watches its own PR's CI, and the librarian sends no WATCH.
 
-If the epic had no tasks, promote the researcher now (§ Promotion) and wait for its new-ticket report. The researcher holds the sliced plan, so it confirms the plan with the user in its own pane before it reports; its report means the user approved it. Don't ask again. Rebuild the DAG (Step 1) from the report and continue at Step 3a.
+### Adopted roles
+
+A role marked `adopted` in `project status` belongs to a session that ran `project adopt` before the project started. You don't host it. Promote each one now, right after registering. The plan confirmation already named it, so there's no separate question. (An adopted orchestrator is you: `project start` already started you from its handoff or session.)
+
+- **With a handoff:** if `$(project dir)/<role>.handoff.md` exists, promote it with the § Promotion boot task. That task already points at the handoff file. Don't read the handoff yourself.
+- **Without one:** resume the session. Leave out `--cwd`, so it runs in the directory the session was adopted from:
+  ```bash
+  project promote <role> --resume --label <role> --title <role> --task "Project <role> for <epic-key>. You adopted this role before the project started and are now its agent. Run: project register <role>. Then read ~/.claude/skills/start-project/<role>.md and follow it, carrying on from what you already hold."
+  ```
+- **An adopted worker:** do Step 4a (the worktree) for the ticket it holds and skip 4b: its role name is the one it adopted. Then send the 4c boot task with `project promote` instead of `project spawn`. With a handoff, add `Context: $(project dir)/<role>.handoff.md`. Without one, add `--resume` and leave out `--cwd`. Then `project assign`.
+
+If promote refuses because the adopting session is still running, ask the user to exit it, then retry. An adopt made after the project started only records the role. Promote it the same way when the user asks.
+
+If the epic had no tasks, promote the researcher now (§ Promotion; an adopted one already is) and wait for its new-ticket report. The researcher holds the sliced plan, so it confirms the plan with the user in its own pane before it reports; its report means the user approved it. Don't ask again. Rebuild the DAG (Step 1) from the report and continue at Step 3a.
 
 ## Promotion
 

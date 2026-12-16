@@ -54,6 +54,14 @@ project start "" "Split the job queues"
 
 The project gets the next `work-NNN` key and has no tracker. The researcher turns your goal into task files in the project directory, and workers still open PRs. When the orchestrator confirms the plan, it offers to create an epic and tickets in your tracker instead. In the Projects panel, leave the epic key empty and fill in the label.
 
+**Already working in a session?** Maybe a plain Claude session has been doing a role's job, like turning ideas into task files, which is the researcher's work. It can join a new project as that role, so its context isn't lost:
+
+```bash
+project adopt WORK-12 researcher "Split the job queues"   # run from that session
+```
+
+The session finishes its files in the project dir that adopt prints. To start fresh, it writes `<role>.handoff.md` there. Without a handoff, its whole session is resumed. Then exit it and run `project start WORK-12`. The orchestrator gives the adopted role its own agent when it boots. Any role works: researcher, librarian, a worker, or the orchestrator itself, which `project start` starts directly.
+
 **Option 2: Guided tour.** An interactive walkthrough that starts small (one worker, the orchestrator hosting the other roles), then offers to promote the researcher and librarian. You drive each step by talking to agents in their panes — one automatic signal chain fires so you can see the handoff:
 
 ```

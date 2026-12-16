@@ -12,6 +12,12 @@ Create a project state file. Prints `export HERDR_PROJECT=<name>` — wrap in `e
 
 Register this agent: records its terminal and session in the state file. Sends no signal (the boot task is the whole assignment, so nobody waits for READY). Pane ID and session ID are auto-detected. Pass explicit IDs only for crash recovery (`project register <role> <pane-id> [session-id]`).
 
+### `project adopt <epic-key> <role> [label] [--session ID]`
+
+Run from a plain session (not yet in a project) that already holds a role's context: say, a session that triaged ideas into task files, which is the researcher's job. It records this session under `<role>`, with its session ID, directory and terminal, marked `adopted` and not live. A new project gets a state file with no workspace, plus the label if one is given. Any role works: `researcher`, `librarian`, a worker name, or `orchestrator`. It prints the project dir. The session then finishes its artifacts there. If it should start fresh, it writes `<role>.handoff.md` there. Then it exits.
+
+`project start <epic-key>` keeps the adopted roles and the stored label. An adopted orchestrator is started by `project start` itself: from its handoff with fresh context, or with its session resumed. The orchestrator doesn't host an adopted librarian or researcher. At boot it promotes each adopted role (`project promote`). `project status` shows the role as `adopted` until then. Messages to it escalate to the orchestrator as `NEED`, the same as for a stopped role. A resume runs in the directory the session was adopted from, and is refused while that session is still running. Into a project that is already running, adopt only records the role, so ask the orchestrator to promote it. The session ID comes from `$CLAUDE_CODE_SESSION_ID` or the terminal; pass `--session` if neither has it.
+
 ### `project stop <role>`
 
 Stop an agent. Marks it as stopped in the state file but preserves its session ID, pane ID, and ticket history for later resume. On a hosted role it only un-hosts the role, which becomes `unassigned` (the host is never stopped or closed); stopping a host un-hosts the roles it hosts. A role that had its own agent stays `stopped`.
@@ -22,7 +28,7 @@ The calling agent takes on a role. The registry points the role at the caller's 
 
 ### `project promote <role> [spawn options] (--task … | --task-file PATH | --resume)`
 
-Give a hosted role its own agent: a `project spawn` seeded from the handoff the host wrote. The role's entry now points at the new agent; the host is never stopped or closed. Same options as `spawn`. `project spawn <role>` on a hosted role behaves the same. On an unassigned role, `promote` is just a `spawn` (no handoff needed): it assigns the role.
+Give a hosted role its own agent: a `project spawn` seeded from the handoff the host wrote. The role's entry now points at the new agent; the host is never stopped or closed. An adopted role (`project adopt`) is promoted the same way: `--task-file` with its handoff, or `--resume`. The resume runs in the adopting session's directory unless you pass `--cwd`. Same options as `spawn`. `project spawn <role>` on a hosted role behaves the same. On an unassigned role, `promote` is just a `spawn` (no handoff needed): it assigns the role.
 
 ### `project next-worker`
 
