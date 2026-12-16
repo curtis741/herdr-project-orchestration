@@ -2900,6 +2900,12 @@ cmd_finish() {
   echo "## Worktrees"
   cmd_cleanup ${cleanup_args[@]+"${cleanup_args[@]}"}
   echo
+  # A project of adopted roles only (`project adopt`, never started) has no workspace to close
+  if [[ -z "$(read_field "$f" "workspace_id")" ]]; then
+    log_signal "${caller:-user}" "all" "FINISH" "project finished: agents stopped, worktrees removed (no workspace)"
+    echo "no workspace to close (the project was never started)"
+    return 0
+  fi
   log_signal "${caller:-user}" "all" "FINISH" "project finished: agents stopped, worktrees removed, workspace closing"
   cmd_close
 }

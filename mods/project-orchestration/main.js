@@ -83,7 +83,7 @@ function roster(files) {
       if (live.has(role) || a.hosted_by) continue;
       // A stopped hosted role is un-hosted but keeps its host's pane_id: still not its own agent.
       if (a.pane_id && entry.rows.some((r) => r.terminal === a.pane_id && r.role !== role)) continue;
-      entry.rows.push({ role, status: a.stopped ? "stopped" : "unreachable", ticket: a.current_ticket,
+      entry.rows.push({ role, status: a.adopted ? "adopted" : a.stopped ? "stopped" : "unreachable", ticket: a.current_ticket,
                         purpose: purposeOf(role, a) });
     }
     const byRole = (a, b) => roleRank(a.role) - roleRank(b.role) || a.role.localeCompare(b.role);
