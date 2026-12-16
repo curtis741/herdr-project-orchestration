@@ -36,9 +36,9 @@ Orchestrator (any session — creates and manages the workspace)
         ├── Librarian tab (repo root, stays on main)
         ├── Watcher tab (repo root, stays on main)
         ├── Researcher tab (optional, repo root)
-        ├── Worker alpha tab (repo root, cds into .worktrees/<ticket-a>/)
-        ├── Worker bravo tab (repo root, cds into .worktrees/<ticket-b>/)
-        └── Worker charlie tab (repo root, cds into .worktrees/<ticket-c>/)
+        ├── Worker alpha tab (repo root, cds into .worktrees/<project>/<ticket-a>/)
+        ├── Worker bravo tab (repo root, cds into .worktrees/<project>/<ticket-b>/)
+        └── Worker charlie tab (repo root, cds into .worktrees/<project>/<ticket-c>/)
 ```
 
 Workers start scoped to the repo root (shared memory, session list) and `cd` into their worktree subdirectory for branch isolation.
@@ -121,7 +121,7 @@ State file at `~/.herdr/projects/<project-name>.json`. Single writer (orchestrat
 - `herdr agent start <name> --kind claude --pane <id>` — start agent in a pane
 - `herdr agent read <pane_id>` — read agent output
 - `herdr agent get <pane_id>` — poll agent state
-- `git worktree add <repo>/.worktrees/<ticket> -b <branch> origin/main` — worktree inside repo dir
+- `git worktree add <repo>/.worktrees/<project>/<ticket> -b <branch> origin/main` — worktree inside repo dir, under the project's own directory so projects sharing a repo stay apart
 
 ## Constraints
 
@@ -131,4 +131,4 @@ State file at `~/.herdr/projects/<project-name>.json`. Single writer (orchestrat
 - Librarian ingests merged PRs and research findings
 - All PRs opened as drafts
 - Never force-push
-- Workers share project memory — worktrees live inside the repo dir (`.worktrees/<ticket>/`), and each Claude session starts scoped to the repo root
+- Workers share project memory — worktrees live inside the repo dir (`.worktrees/<project>/<ticket>/`), and each Claude session starts scoped to the repo root

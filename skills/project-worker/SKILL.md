@@ -21,7 +21,7 @@ Your boot prompt is your whole assignment: your role name (e.g. `alpha`, `bravo`
 
 If your boot prompt says you're a **spinoff worker**, you were spawned by `project spinoff` to fix one scoped problem someone found and handed off. There is no ticket and no assignment message. Your brief file is the whole assignment. Follow the normal steps with these differences:
 
-- **Boot:** `cd .worktrees/<spinoff-id>/`, verify the branch, `project register <your-role>`, then read the brief file named in your boot prompt. Don't wait for an assignment. Start working.
+- **Boot:** `cd` into the worktree your boot prompt names (`.worktrees/<project>/<spinoff-id>/`), verify the branch, `project register <your-role>`, then read the brief file named in your boot prompt. Don't wait for an assignment. Start working.
 - **No tracker work:** skip STARTING and make no ticket transitions. Your PR references the project's epic key (title prefix and description). If the brief says to do something else (a specific ticket, no PR), follow the brief.
 - **Stay in scope:** fix exactly what the brief describes. If the fix turns out much bigger than the brief suggests, or the brief is wrong, don't expand it. `project punt` what you found and finish with `spinoff-done`.
 - **Questions:** don't go back to the requester. They handed this off so they wouldn't have to carry it. Ask the librarian or researcher like any worker.
@@ -34,9 +34,9 @@ If your boot prompt says you're a **spinoff worker**, you were spawned by `proje
 
 ## Step 0: Boot into your worktree
 
-Your boot prompt told you which worktree directory. The orchestrator created it for you — workers never create or remove worktrees. Before anything else:
+Your boot prompt told you which worktree directory. The orchestrator created it for you — workers never create or remove their assigned worktree. Before anything else:
 
-1. `cd .worktrees/<ticket>/`
+1. `cd .worktrees/<project>/<ticket>/` (the path from your boot prompt; older projects use `.worktrees/<ticket>/`)
 2. Verify: `pwd && git branch --show-current` — the branch should match the ticket key (lowercase).
 3. `project register <your-role>` — this records your terminal and session. It sends no signal.
 4. Go straight on to Step 1.
@@ -271,7 +271,7 @@ EOF
 ```
 
 - The brief is all the spinoff worker gets, so write it as a complete handoff, not a pointer back to you. Include the *why*, not just the *what*.
-- The worktree goes in the main checkout of the repo you run it from. If the fix lives in another repo or a submodule, pass `--repo <path>` to it.
+- The worktree goes under `.worktrees/<project>/` in the checkout you run it from (from inside your worktree, that's the checkout holding it). If the fix lives in another repo or a submodule, pass `--repo <path>` to it.
 - It's fire-and-forget. Add `--notify` only if you're blocked until it lands, and you'll get one `SPINOFF_DONE` line at the end.
 - At most 2 run at once. If the command refuses, `punt` instead.
 - If the user says "spin this off", this is the command they mean.
@@ -323,8 +323,8 @@ A fresh successor takes over in a new tab with your original assignment. It read
 Some work (data migrations, rake tasks, console testing) needs the primary checkout, not a worktree. **Never switch on your own** — the user knows whether another session is on the primary. When the user tells you to escape:
 
 1. Note your current branch: `git branch --show-current`
-2. cd to the repo root: `cd $(git rev-parse --show-toplevel)/..` (up from the worktree)
-3. Remove the worktree: `git worktree remove .worktrees/<ticket>/`
+2. cd to the checkout that holds the worktree: `cd "${PWD%/.worktrees/*}"`
+3. Remove the worktree: `git worktree remove .worktrees/<project>/<ticket>/`
 4. Checkout the branch on the primary: `git checkout <branch>`
 5. Confirm: `pwd && git branch --show-current`
 6. You're now on the primary checkout. If you're part of a sequential chain, recreate the worktree before starting the next ticket.
@@ -334,6 +334,6 @@ Some work (data migrations, rake tasks, console testing) needs the primary check
 - Work on tickets you weren't assigned
 - Merge PRs
 - Force-push
-- Create or remove worktrees — the orchestrator manages worktree lifecycle
+- Create or remove your assigned worktree — the orchestrator manages worktree lifecycle. If you need a scratch worktree of your own (to look at another branch, say), put it under `.worktrees/$(project name)/<role>-<purpose>/` in the same checkout, never directly in `.worktrees/`: that's how `project finish` knows it's this project's and removes it at the end
 - Create plan documents without being asked
 - Spawn your own sub-agents — ask the orchestrator if you need help (`project spinoff` for a scoped one-off fix is the one exception)

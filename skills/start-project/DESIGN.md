@@ -25,9 +25,9 @@ Project Workspace (one workspace per project, all agents as tabs)
   ├── Librarian tab (repo root, stays on main; once promoted)
   ├── Watcher tab (repo root, stays on main; once promoted)
   ├── Researcher tab (repo root, stays on main; once promoted)
-  ├── Worker A tab (repo root, cds into .worktrees/<ticket-a>/)
-  ├── Worker B tab (repo root, cds into .worktrees/<ticket-b>/)
-  └── Worker C tab (repo root, cds into .worktrees/<ticket-c>/)
+  ├── Worker A tab (repo root, cds into .worktrees/<project>/<ticket-a>/)
+  ├── Worker B tab (repo root, cds into .worktrees/<project>/<ticket-b>/)
+  └── Worker C tab (repo root, cds into .worktrees/<project>/<ticket-c>/)
 
 Workers ──STARTING/COMPLETE──> Librarian (ticket transitions + operational notes)
 Workers ──DONE──> Librarian (post-merge verification only)
@@ -122,6 +122,7 @@ Everything an agent needs from the terminal layer goes through these subcommands
 
 - `project open <project-name> [--label TEXT] [--focus]` — create the project's workspace and state file, print `export HERDR_PROJECT=<name>` (used with `eval`)
 - `project close` — close the project's workspace (all tabs)
+- `project finish [--repo <path>]...` — end the project: stop every other agent and close its pane, remove the project's worktrees (`project cleanup`), close the workspace. The orchestrator's last command, after the user's OK
 - `project spawn <role> [--cwd DIR] [--label TEXT] [--title TEXT] (--task "<boot>" | --task - | --task-file PATH) [--wait --timeout MS] [--resume] [--takeover]` — open a tab, start the agent and deliver its first task in the launch itself (a later prompt to a booting agent can be dropped). Pre-registers the role. `--resume` reuses the stored session; `--takeover` starts a successor while the old agent keeps the role until the successor registers
 - `project next-worker` — print the next unused worker name (NATO phonetic alphabet: alpha, bravo, charlie... then alpha2, bravo2...). Names are never reused within a project
 - `project register <role>` — an agent's boot step: confirms the roster entry and records its session. Sends no signal.
@@ -144,7 +145,7 @@ The terminal layer (workspaces, tabs, agent launch, prompt delivery, reads, stat
 
 ### Git
 
-- `git worktree add <repo>/.worktrees/<ticket> -b <branch> origin/main` — worktree inside repo dir
+- `git worktree add <repo>/.worktrees/<project>/<ticket> -b <branch> origin/main` — worktree inside repo dir, under the project's own directory
 
 ### Researcher can create tickets for scope gaps
 
@@ -189,26 +190,28 @@ Worktrees are the isolation mechanism for concurrent workers. Clear lifecycle ru
 
 **Creation:**
 - The orchestrator creates worktrees, never workers. One worktree per ticket, always from `origin/main`.
-- Path convention: `<repo>/.worktrees/<ticket-key-lowercase>/`. Not every repo ignores `.worktrees/`: the orchestrator checks before the first worktree and adds it to `.git/info/exclude` (local, nothing to commit) if missing.
+- Path convention: `<repo>/.worktrees/<project>/<ticket-key-lowercase>/`. The project directory is what makes a worktree this project's: ticket keys don't identify the project, and several projects can share a repo. Everything the project makes goes under it (worker and tester worktrees, spinoffs, dogfood review branches, a worker's own scratch worktree). `<repo>` is the checkout the project runs in, which can be a linked checkout rather than the repo's main one. Not every repo ignores `.worktrees/`: the orchestrator checks before the first worktree and adds it to `.git/info/exclude` (local, nothing to commit) if missing.
 - Branch naming: `<ticket-key-lowercase>` — matches the directory name. No prefixes, no worker names in the branch.
-- Command: `git -C <repo> worktree add .worktrees/<ticket> -b <ticket> origin/main`
+- Command: `git -C <repo> worktree add .worktrees/<project>/<ticket> -b <ticket> origin/main`
 - Never reuse an existing worktree for a different ticket. When a worker gets a follow-up ticket in a sequential chain, it stays in the same worktree but checks out a new branch (`git checkout -b <new-ticket> origin/main`).
 
 **Cleanup after merge:**
-- After a PR merges and the librarian ingests the diff, the orchestrator removes the worktree: `git -C <repo> worktree remove .worktrees/<ticket>/`
+- After a PR merges and the librarian ingests the diff, the orchestrator removes the worktree: `git -C <repo> worktree remove .worktrees/<project>/<ticket>/`
 - Exception: skip cleanup if the worker has a next ticket in a sequential chain (it reuses the worktree with a new branch).
 
 **Cleanup after project completion:**
-- When all tickets are done, the orchestrator runs `project cleanup` to remove any remaining worktrees. This catches worktrees from sequential chains and any that were missed during wave transitions.
+- When all tickets are done and the user agrees to finish, the orchestrator runs `project finish`: it stops every other agent with `--close`, runs `project cleanup` (catching worktrees from sequential chains and any missed during wave transitions), then closes the workspace. One command, so no worktree is removed by hand and nothing is skipped.
 
 **Orphan detection:**
 - Crashes, terminal closes, or orchestrator reboots can leave worktrees behind with no active agent.
-- `project cleanup --dry-run` lists worktrees and marks each as active (has a non-stopped agent assigned) or orphan (no matching agent).
-- `project cleanup` removes orphans and runs `git worktree prune` to clean up git's internal bookkeeping.
+- `project cleanup --dry-run` lists this project's worktrees and marks each as active (has a non-stopped agent assigned) or orphan (no matching agent).
+- `project cleanup` removes orphans and runs `git worktree prune` to clean up git's internal bookkeeping. An orphan with uncommitted changes is kept and reported, never forced.
+- Scope: only the project's own worktrees, `.worktrees/<project>/*`. Worktrees from before namespacing (`.worktrees/<ticket>/`) count as the project's only when the state file assigned that ticket, or the name starts with `<project>-`. Anything else in `.worktrees/` belongs to another project and is never touched.
+- It resolves the checkout from where it runs (the worktree's enclosing checkout, not the repo's main one), so it works from a linked checkout. `--repo <path>`, repeatable, covers a project that spans repos.
 - The orchestrator should run cleanup at project start (before spawning wave 1) to clear debris from previous runs, and at project end.
 
 **What workers must not do:**
-- Create or remove worktrees — that's the orchestrator's job.
+- Create or remove their assigned worktree — that's the orchestrator's job. A scratch worktree a worker makes for itself (to look at another branch, say) goes under `.worktrees/<project>/`, so `project finish` finds it.
 - Switch to a different worktree — stay in the one you were assigned.
 - The "worktree escape" in the worker skill is user-initiated only (e.g. for console tasks that need the primary checkout).
 
@@ -348,4 +351,4 @@ If defer:
 - Librarian ingests merged PRs and research findings
 - All PRs opened as drafts
 - Never force-push
-- **Workers share project memory** — worktrees live inside the repo dir (`.worktrees/<ticket>/`), and each Claude session starts scoped to the repo root. This means workers see the same MEMORY.md, show up in `/resume`, and appear in the same session list as the primary checkout. The worker's first action is to cd into its worktree subdirectory.
+- **Workers share project memory** — worktrees live inside the repo dir (`.worktrees/<project>/<ticket>/`), and each Claude session starts scoped to the repo root. This means workers see the same MEMORY.md, show up in `/resume`, and appear in the same session list as the primary checkout. The worker's first action is to cd into its worktree subdirectory.

@@ -205,7 +205,7 @@ Before spawning workers, remove any orphan worktrees left from previous runs (cr
 project cleanup
 ```
 
-This cross-references `.worktrees/` directories with the project state file. Worktrees with no active agent are removed, and git's internal worktree bookkeeping is pruned. Use `--dry-run` first if you want to inspect before removing.
+It only looks at this project's worktrees (`.worktrees/<project>/`, plus any old-style `.worktrees/<ticket>/` whose ticket this project assigned), so other projects in the same repo are safe. Those with no active agent are removed, and git's internal worktree bookkeeping is pruned. One with uncommitted changes is kept and reported. Run it from the checkout the project uses, or pass `--repo <path>` (once per repo). Use `--dry-run` first if you want to inspect before removing.
 
 ## Step 4: Spawn wave 1 workers
 
@@ -214,10 +214,10 @@ For each ticket in wave 1, create a worktree inside the repo, then spawn a worke
 ### 4a. Create the worktree
 
 ```bash
-git -C <repo_path> worktree add .worktrees/<ticket-key-lowercase> -b <ticket-key-lowercase> origin/main
+git -C <repo_path> worktree add .worktrees/$(project name)/<ticket-key-lowercase> -b <ticket-key-lowercase> origin/main
 ```
 
-Branch name matches the directory name — always lowercase ticket key, no prefixes. This puts the worktree at `<repo>/.worktrees/<ticket>/`, inside the repo dir so the Claude session can access it.
+Branch name matches the ticket directory name — always lowercase ticket key, no prefixes. This puts the worktree at `<repo>/.worktrees/<project>/<ticket>/`: inside the repo dir so the Claude session can access it, and under the project's own directory so projects sharing a repo never see (or clean up) each other's worktrees. Every worktree the project makes goes there: workers, testers, spinoffs (`project spinoff` does it itself), dogfood review branches. `<repo_path>` is the checkout the project runs in, which may be a linked checkout rather than the repo's main one.
 
 Not every repo ignores `.worktrees/`. Before the first worktree in a repo, check, and add it to the repo's local exclude file (not `.gitignore`, which would be a change to commit) if it's missing:
 
@@ -248,7 +248,7 @@ The boot task is the worker's whole assignment. It names the ticket (or task fil
 project spawn "$worker_name" --cwd <repo_path> --label "$worker_name — <ticket-key>" --title "$worker_name — <focus>" --task - <<EOF
 $worker_name — <focus>. Your role is '$worker_name'.
 Ticket: <ticket-key>
-Worktree: .worktrees/<ticket-key-lowercase>/
+Worktree: .worktrees/<project>/<ticket-key-lowercase>/
 Depends on: <merged ticket keys, or 'none'> — ask the librarian what they changed if you need it.
 <optional, only when set: Fast-path. / Context: $(project dir)/<file>.md>
 
@@ -336,7 +336,7 @@ project spawn tester-<ticket-key> --cwd <repo_path> --label "tester-<ticket-key>
 Independent API tester for <ticket-key>. Your role is 'tester-<ticket-key>'.
 Worker: '<worker-role>'. Message it directly with findings (project prompt <worker-role> ...); it fixes and tells you when to re-verify.
 
-1. cd .worktrees/<ticket-key-lowercase>/ && git branch --show-current
+1. cd .worktrees/<project>/<ticket-key-lowercase>/ && git branch --show-current
 2. project register tester-<ticket-key>
 3. Read your test brief: <path from the relay>. It is your whole spec; nothing else will be sent.
 4. Test like a real consumer, with no implementation assumptions. Follow the repo's testing guidance (CLAUDE.md), or a testing skill if you have one. When all blocking findings are resolved (or you're stuck): project prompt orchestrator '<one line>'.
@@ -355,7 +355,7 @@ When a worker's PR is **merged** (check via GitHub MCP — the user may merge ma
    ```
 2. Clean up the worktree (orchestrator's responsibility, not the worker's):
    ```bash
-   git -C <repo_path> worktree remove .worktrees/<ticket-key-lowercase>
+   git -C <repo_path> worktree remove .worktrees/<project>/<ticket-key-lowercase>
    ```
    Skip cleanup if the worker has a next ticket in a sequential chain — it stays in the same worktree but checks out a new branch (see Step 6).
 3. Check if any wave 2+ tickets are now unblocked (all dependencies merged)
@@ -431,20 +431,20 @@ When the librarian sends `PROJECT_COMPLETE` (all tickets done, all PRs merged):
    ```bash
    project ask librarian "Summarize the full scope of changes across all PRs for the project."
    ```
-2. Clean up remaining worktrees (catches sequential-chain worktrees and any missed during wave transitions):
-   ```bash
-   project cleanup
-   ```
-3. Report to the user:
+2. Check what finishing would remove: `project cleanup --dry-run` (add `--repo <path>` per repo if the project spans several). Report to the user, name any worktree it would keep for uncommitted changes, and ask whether they're ready to finish:
    ```
    [start-project] Project APP-XXXX complete.
    - N tickets implemented
    - N PRs merged
-   - Worktrees cleaned up
    - The librarian has the full change summary if you need it
+   Finish now? This stops every agent, removes the project's worktrees and closes the workspace.
    ```
-
-**Do NOT close the workspace or shut down agents automatically.** The user may want to ask the librarian questions, review summaries, or inspect the state. Ask the user if they're ready to shut down. Only close the workspace when they confirm.
+   **Don't finish without the user's OK.** They may want to ask the librarian questions, review summaries, or inspect the state first.
+3. When they confirm, finish the project with one command, from the checkout the project runs in:
+   ```bash
+   project finish            # --repo <path> for each repo with worktrees, if the project spans several
+   ```
+   It stops every other agent and closes its pane, removes this project's worktrees (keeping any with uncommitted changes), then closes the workspace. Don't stop agents or remove worktrees by hand first. Closing the workspace ends your own session if you run in it, so make it your last command: anything left to say to the user goes in step 2.
 
 ## Reboot recovery
 

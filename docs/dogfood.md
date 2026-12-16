@@ -39,7 +39,7 @@ Instead of individual PRs reviewed and merged one at a time, a wave's changes me
 5. **Merges the review branch to main** (fast-forward or merge commit, reviewer's judgment)
 6. **Signals the orchestrator:** `"Wave N merged to main. Ready for wave N+1."`
 7. **Librarian ingest:** if the librarian has its own agent, the orchestrator tells it to ingest the wave diff (one ingest per wave, not per task). While the orchestrator hosts the librarian, it doesn't read the diff. It records one line per wave (what merged, what changed for later tasks), and proposes promoting the librarian if waves pile up.
-8. **Orchestrator cleans up** worktrees for the completed wave and spawns wave N+1
+8. **Orchestrator cleans up** worktrees for the completed wave (`.worktrees/<project>/<task>/`, and the review branch's if it made one there) and spawns wave N+1
 
 ## Merge-reviewer brief
 

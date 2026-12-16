@@ -104,8 +104,8 @@ A worktree has dirty state from a previous run — uncommitted changes, wrong br
 3. If the worktree is too tangled: remove it and create a fresh one
    ```
    cd ..
-   git worktree remove .worktrees/<ticket>/
-   git worktree add .worktrees/<ticket> -b <branch> origin/main
+   git worktree remove .worktrees/<project>/<ticket>/
+   git worktree add .worktrees/<project>/<ticket> -b <branch> origin/main
    ```
 4. The orchestrator should ensure worktree cleanup happens after each ticket completes (DESIGN.md § Worktree cleanup)
 

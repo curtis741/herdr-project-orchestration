@@ -98,6 +98,14 @@ Pause the project: every other live agent writes unreported state to `<role>.fin
 
 Close the project's workspace. Writes `closed_at` first, which keeps the project out of the mod's Paused list.
 
+### `project cleanup [--dry-run] [--repo <path>]...`
+
+Remove this project's worktrees that no live agent holds, then `git worktree prune`. It only looks at `<checkout>/.worktrees/<project>/` and at old un-namespaced `.worktrees/<name>/` worktrees whose name this project assigned or starts with `<project>-`; other projects' worktrees in the same repo are never touched. One with uncommitted changes is kept and reported. The checkout is the one it runs in (from inside a worktree, the checkout that holds it), so it works from a linked checkout. `--repo` (repeatable) names other checkouts.
+
+### `project finish [--repo <path>]...`
+
+End the project: stop every other agent and close its pane, run `project cleanup` (with the same `--repo` options), then `project close`. The orchestrator's last command, after the librarian's final summary and the user's OK.
+
 ### `project observe`
 
 Read-only snapshot of the project: agents and their status, recent signals, active blockers, and worktree state. Non-blocking — useful for checking in without interrupting agents.
