@@ -101,6 +101,16 @@ _hc_wait_turn() {
   return 0
 }
 
+# A claude that hasn't finished booting (no status reported yet) takes `hc send` text into
+# its input box but never submits it, and hc reports the send as a success. A launch task
+# goes in the argv, so only an agent started without one is exposed: a --resume, which a
+# prompt usually follows at once. So a young live terminal that hasn't reported counts as
+# not ready. Past 60s it gets messages anyway, so one whose status never reports isn't starved.
+_hc_booting() {
+  hc get "$1" --json 2>/dev/null | jq -e --argjson now "$(( $(date +%s) * 1000 ))" \
+    '.state == "live" and (.reported | not) and ($now - (.created_ms // 0)) < 60000' >/dev/null 2>&1
+}
+
 # --- creating agents ---------------------------------------------------------
 
 # Create a tab with a plain shell. Prints "<terminal_id> <tab_id>". Only here for
@@ -225,6 +235,12 @@ be_spawn() {
 
   echo "$name $tab"
 
+  # No launch task (a --resume): return once the agent takes input, so a prompt sent right
+  # after the spawn is submitted, not left typed in the input box (see _hc_booting).
+  if [[ -z "$message" ]]; then
+    while _hc_booting "$name"; do sleep 0.5; done
+  fi
+
   if $do_wait && [[ -n "$message" ]]; then
     local res wrc=0 timeout_s=180
     [[ -n "$timeout_ms" ]] && timeout_s=$(( (timeout_ms + 999) / 1000 ))
@@ -264,9 +280,19 @@ _be_q_live() {
   [[ "$(hc get "$1" --json 2>/dev/null | jq -r '.state // empty' 2>/dev/null)" == "live" ]]
 }
 
+# `hc send`, refused like hc's own "unavailable" while the target is still booting.
+_hc_send() {
+  local pane="${@: -2:1}"
+  if _hc_booting "$pane"; then
+    echo '{"error":{"kind":"unavailable","message":"'"$pane"' is still starting"}}'
+    return 1
+  fi
+  hc send "$@"
+}
+
 _be_q_send() {
   local out rc=0
-  out=$(hc send --json "$1" "$2" 2>&1) || rc=$?
+  out=$(_hc_send --json "$1" "$2" 2>&1) || rc=$?
   echo "$out"
   ! _hc_send_failed "$out" "$rc"
 }
@@ -356,7 +382,7 @@ be_prompt() {
     [[ $remaining -lt 1 ]] && remaining=1
     $do_wait && args+=(--wait --timeout "$remaining")
     rc=0
-    out=$(hc send "${args[@]}" "$pane" "$message" 2>&1) || rc=$?
+    out=$(_hc_send "${args[@]}" "$pane" "$message" 2>&1) || rc=$?
     _hc_send_failed "$out" "$rc" || break
     if _be_q_retryable "$out"; then
       if ! $do_wait; then
