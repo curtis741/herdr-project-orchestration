@@ -235,8 +235,11 @@ Commands:
   log-decision <decision-type> <payload>
                                    Log an orchestrator decision (wave transition, spawn, etc.)
   feedback "<observation>"         Log a qualitative observation for skill refinement
-  cleanup [--dry-run] [--repo <path>]
-                                   Detect and remove orphan worktrees (no active agent)
+  cleanup [--dry-run] [--repo <path>]...
+                                   Remove this project's worktrees that no live agent holds
+                                   (<repo>/.worktrees/<project>/; other projects' are never touched)
+  finish [--repo <path>]...        End the project: stop every other agent (--close), remove
+                                   its worktrees, close the workspace (Step 7, after the user's OK)
   recover                          Diagnose project state after restart — show what's resumable
   check-in [--since <timestamp>]   Developer summary: what happened, what needs you
   observe                          Read-only snapshot: agents, signals, blockers, worktrees
@@ -1121,25 +1124,55 @@ You own this — $from is not waiting on an answer. Investigate, decide what sho
 # wave cap, but capped at SPINOFF_MAX concurrent spinoffs.
 SPINOFF_MAX=2
 
-# The main checkout (working tree) of the repo at <dir>, from the main checkout or any
-# linked worktree. A submodule's git dir lives in the superproject's .git/modules/<name>,
-# so dirname of the common dir is wrong there: its checkout is the common dir's
-# core.worktree.
-_main_checkout() {
-  local dir="$1" gitdir common wt
-  gitdir=$(git -C "$dir" rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 1
-  common=$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
-  if [[ "$gitdir" == "$common" ]]; then
-    git -C "$dir" rev-parse --show-toplevel
-    return
+# The checkout the project runs in, for <dir>: the working tree <dir> is in, or, when that
+# is one of the project worktrees under <checkout>/.worktrees/, the checkout that holds
+# it. Not the repo's main checkout: a project can run in a linked checkout (a second
+# checkout of the same repo), and its worktrees live there. A submodule (or any other
+# repo) inside a worktree resolves to itself, since its git dir differs.
+_project_checkout() {
+  local dir="$1" top outer common
+  top=$(cd "$dir" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || return 1
+  top=$(cd "$top" && pwd -P)
+  if [[ "$top" == */.worktrees/* ]]; then
+    outer="${top%/.worktrees/*}"
+    common=$(git -C "$top" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+    if [[ -n "$common" && -d "$outer" \
+          && "$(git -C "$outer" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" == "$common" ]]; then
+      echo "$outer"
+      return
+    fi
   fi
-  wt=$(git --git-dir="$common" config core.worktree 2>/dev/null || true)
-  if [[ -n "$wt" ]]; then
-    [[ "$wt" == /* ]] || wt="$common/$wt"
-    (cd "$wt" && pwd -P)
-  else
-    dirname "$common"
-  fi
+  echo "$top"
+}
+
+# Where this project's worktrees go in <checkout>: .worktrees/<project>/<ticket>/, so
+# projects sharing a repo never see each other's worktrees.
+_worktrees_dir() {
+  echo "$1/.worktrees/$(read_field "$2" "project")"
+}
+
+# This project's worktrees in <checkout>, one directory per line (no trailing slash):
+# everything under .worktrees/<project>/, plus worktrees left at the old un-namespaced
+# path .worktrees/<name>/ whose name this project assigned (any agent's tickets) or that
+# starts with "<project>-" (dogfood review branches). Nothing else at the old level is
+# ours, and nothing here ever lists it.
+_project_worktrees() {
+  local checkout="$1" f="$2" project dir name ours
+  project="$(read_field "$f" "project")"
+  [[ -d "$checkout/.worktrees" ]] || return 0
+  for dir in "$checkout/.worktrees/$project"/*/; do
+    [[ -d "$dir" ]] && echo "${dir%/}"
+  done
+  ours=$(jq -r '.agents[] | ((.tickets // []) + [.current_ticket // empty])[]' "$f" \
+    | tr '[:upper:]' '[:lower:]' | sort -u)
+  for dir in "$checkout/.worktrees"/*/; do
+    [[ -d "$dir" ]] || continue
+    [[ -e "$dir/.git" ]] || continue   # a namespace dir (another project's), not a worktree
+    name="$(basename "$dir")"
+    if [[ "$name" == "$project"-* ]] || grep -qxF "$name" <<<"$ours"; then
+      echo "${dir%/}"
+    fi
+  done
 }
 
 cmd_spinoff() {
@@ -1181,14 +1214,14 @@ cmd_spinoff() {
     exit 1
   fi
 
-  # Default to the main checkout of the repo we're in (works from a worktree too)
+  # Default to the checkout the project runs in (works from a worktree too)
   if [[ -z "$repo_path" ]]; then
-    repo_path="$(_main_checkout .)" || {
+    repo_path="$(_project_checkout .)" || {
       echo "error: not in a git repo — pass --repo <path>" >&2
       exit 1
     }
   else
-    repo_path="$(_main_checkout "$repo_path")" || {
+    repo_path="$(_project_checkout "$repo_path")" || {
       echo "error: --repo $repo_path is not a git repo" >&2
       exit 1
     }
@@ -1201,10 +1234,11 @@ cmd_spinoff() {
     exit 1
   fi
 
-  local name id
+  local name id wt_root
+  wt_root="$(_worktrees_dir "$repo_path" "$f")"
   name="$(cmd_next_worker)"
   id="spinoff-$name"
-  if [[ -e "$repo_path/.worktrees/$id" ]] || git -C "$repo_path" show-ref --quiet "refs/heads/$id"; then
+  if [[ -e "$wt_root/$id" ]] || git -C "$repo_path" show-ref --quiet "refs/heads/$id"; then
     id="$id-$(date +%s)"
   fi
 
@@ -1220,7 +1254,7 @@ cmd_spinoff() {
     echo
     echo "- Requested by: $from"
     echo "- Project: $epic"
-    echo "- Worktree: $repo_path/.worktrees/$id (branch $id)"
+    echo "- Worktree: $wt_root/$id (branch $id)"
     echo "- Notify requester on finish: $notify"
     echo
     echo "## Brief"
@@ -1229,7 +1263,8 @@ cmd_spinoff() {
   } > "$brief_file"
 
   git -C "$repo_path" fetch origin main --quiet 2>/dev/null || true
-  local wt_path="$repo_path/.worktrees/$id"
+  local wt_path="$wt_root/$id"
+  mkdir -p "$wt_root"
   git -C "$repo_path" worktree add "$wt_path" -b "$id" origin/main --quiet || {
     echo "error: failed to create worktree $wt_path" >&2
     exit 1
@@ -1258,7 +1293,7 @@ cmd_spinoff() {
   }
   local pane_id tab_id
   _spawn_agent --pre-task _pre_spinoff "$ws" "$repo_path" "$name — spinoff" "$project" "$name" "Spinoff worker $name for project $epic — a throwaway worker on one scoped fix.
-Your role is '$name'. Your worktree is $repo_path/.worktrees/$id/ (branch $id).
+Your role is '$name'. Your worktree is $wt_path/ (branch $id).
 Your brief: $brief_file
 
 Run /project-worker and follow § Spinoff mode." -n "$name — spinoff: $short_title"
@@ -1491,11 +1526,12 @@ cmd_recover() {
 
   # 3. Worktree status
   echo "## Worktrees"
-  local repo_root
-  repo_root=$(_main_checkout . 2>/dev/null || true)
+  local repo_root wts
+  repo_root=$(_project_checkout . 2>/dev/null || true)
+  wts="$([[ -n "$repo_root" ]] && _project_worktrees "$repo_root" "$f")"
 
-  if [[ -d "$repo_root/.worktrees" ]]; then
-    for wt in "$repo_root"/.worktrees/*/; do
+  if [[ -n "$wts" ]]; then
+    while IFS= read -r wt; do
       local wt_name
       wt_name=$(basename "$wt")
       local branch
@@ -1507,9 +1543,9 @@ cmd_recover() {
         dirty=" (dirty)"
       fi
       echo "  $wt_name: branch=$branch, $ahead commits ahead of main${dirty}"
-    done
+    done <<<"$wts"
   else
-    echo "  no .worktrees/ directory found"
+    echo "  no worktrees for this project"
   fi
   echo ""
 
@@ -1911,12 +1947,12 @@ cmd_observe() {
   # --- Worktrees ---
   echo "▸ Worktrees"
   echo "────────────────────────────────────────────────────"
-  local repo_root
-  repo_root=$(_main_checkout . 2>/dev/null || true)
+  local repo_root wts
+  repo_root=$(_project_checkout . 2>/dev/null || true)
+  wts="$([[ -n "$repo_root" ]] && _project_worktrees "$repo_root" "$f")"
 
-  if [[ -d "$repo_root/.worktrees" ]]; then
-    for wt in "$repo_root"/.worktrees/*/; do
-      [[ -d "$wt" ]] || continue
+  if [[ -n "$wts" ]]; then
+    while IFS= read -r wt; do
       local wt_name branch ahead dirty_flag
       wt_name=$(basename "$wt")
       branch=$(git -C "$wt" branch --show-current 2>/dev/null || echo "?")
@@ -1926,7 +1962,7 @@ cmd_observe() {
         dirty_flag=" ✎"
       fi
       printf "  %-16s %s commits%s\n" "$wt_name" "$ahead" "$dirty_flag"
-    done
+    done <<<"$wts"
   else
     echo "  No worktrees."
   fi
@@ -2608,37 +2644,31 @@ EOF
   echo "recycled: $role — the successor retires the predecessor after reading $distill"
 }
 
+# Remove this project's worktrees that no live agent holds. Only ever touches the
+# project's own worktrees (_project_worktrees), never another project's sharing the
+# repo. A worktree with uncommitted changes is kept and reported, never forced.
 cmd_cleanup() {
-  local dry_run=false
-  local repo_path=""
-
+  local dry_run=false repos=() repo
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --dry-run) dry_run=true; shift ;;
-      --repo) shift; repo_path="${1:-}"; shift ;;
+      --repo) repos+=("${2:?--repo needs a path}"); shift 2 ;;
       *) shift ;;
     esac
   done
 
-  if [[ -z "$repo_path" ]]; then
-    # The main checkout (works from inside a worktree or a submodule)
-    repo_path="$(_main_checkout . 2>/dev/null || true)"
-    if [[ -z "$repo_path" ]]; then
+  local f
+  f="$(ensure_state)"
+  if [[ ${#repos[@]} -eq 0 ]]; then
+    repo="$(_project_checkout . 2>/dev/null || true)"
+    if [[ -z "$repo" ]]; then
       echo "error: not in a git repo and --repo not specified" >&2
       exit 1
     fi
+    repos=("$repo")
   fi
 
-  local worktrees_dir="$repo_path/.worktrees"
-  if [[ ! -d "$worktrees_dir" ]]; then
-    echo "no .worktrees/ directory at $repo_path"
-    return
-  fi
-
-  local f
-  f="$(ensure_state)"
-
-  # Collect active ticket assignments (non-stopped agents with current_ticket)
+  # Tickets a live agent holds right now
   local active_tickets
   active_tickets=$(jq -r '
     .agents | to_entries[]
@@ -2646,38 +2676,84 @@ cmd_cleanup() {
     | .value.current_ticket // empty
   ' "$f" | tr '[:upper:]' '[:lower:]')
 
-  local orphan_count=0
-  local kept_count=0
-
-  echo "Scanning $worktrees_dir..."
-  echo "─────────────────────────────────"
-
-  for dir in "$worktrees_dir"/*/; do
-    [[ -d "$dir" ]] || continue
-    local name
-    name="$(basename "$dir")"
-
-    if echo "$active_tickets" | grep -qx "$name"; then
-      printf "  %-20s active\n" "$name"
-      kept_count=$((kept_count + 1))
+  local removed=0 kept=0 dirty=0 wts dir name checkout
+  for repo in "${repos[@]}"; do
+    checkout="$(_project_checkout "$repo" 2>/dev/null)" || {
+      echo "error: $repo is not a git repo" >&2
+      exit 1
+    }
+    echo "Scanning $checkout/.worktrees/ for $(read_field "$f" "project")'s worktrees..."
+    echo "─────────────────────────────────"
+    wts="$(_project_worktrees "$checkout" "$f")"
+    if [[ -z "$wts" ]]; then
+      echo "  none"
     else
-      printf "  %-20s orphan\n" "$name"
-      orphan_count=$((orphan_count + 1))
-      if ! $dry_run; then
-        git -C "$repo_path" worktree remove ".worktrees/$name" --force 2>/dev/null \
-          || rm -rf "$dir"
-        echo "    → removed"
-      fi
+      while IFS= read -r dir; do
+        name="$(basename "$dir")"
+        if grep -qxF "$name" <<<"$active_tickets"; then
+          printf "  %-24s active\n" "${dir#"$checkout"/.worktrees/}"
+          kept=$((kept + 1))
+        elif [[ -n "$(git -C "$dir" status --porcelain 2>/dev/null)" ]]; then
+          printf "  %-24s orphan, uncommitted changes: kept (remove by hand)\n" "${dir#"$checkout"/.worktrees/}"
+          dirty=$((dirty + 1))
+        else
+          printf "  %-24s orphan\n" "${dir#"$checkout"/.worktrees/}"
+          removed=$((removed + 1))
+          if ! $dry_run; then
+            git -C "$checkout" worktree remove "$dir" --force 2>/dev/null || rm -rf "$dir"
+            echo "    → removed"
+          fi
+        fi
+      done <<<"$wts"
+    fi
+    if ! $dry_run; then
+      # Drop the project's namespace dir once it's empty, and git's bookkeeping for
+      # worktrees whose directory is gone
+      rmdir "$(_worktrees_dir "$checkout" "$f")" 2>/dev/null || true
+      git -C "$checkout" worktree prune 2>/dev/null || true
     fi
   done
 
-  # Also prune git's worktree bookkeeping for any that point to missing dirs
-  if ! $dry_run; then
-    git -C "$repo_path" worktree prune 2>/dev/null || true
-  fi
-
   echo "─────────────────────────────────"
-  echo "$kept_count active, $orphan_count orphan$(if $dry_run; then echo ' (dry run — nothing removed)'; fi)"
+  echo "$kept active, $removed orphan$(if $dry_run; then echo ' (dry run — nothing removed)'; else echo ' removed'; fi)$(if [[ $dirty -gt 0 ]]; then echo ", $dirty kept with uncommitted changes"; fi)"
+}
+
+# End the project: stop every other agent and close its pane, remove the project's
+# worktrees (cleanup: dirty ones are kept), then close the workspace. The orchestrator
+# runs it last, after the librarian's final summary and the user's OK (Step 7). Closing
+# the workspace ends the caller's own session if it lives there, so it goes last.
+cmd_finish() {
+  local cleanup_args=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --repo) cleanup_args+=(--repo "${2:?--repo needs a path}"); shift 2 ;;
+      *) echo "usage: project finish [--repo <path>]..." >&2; exit 1 ;;
+    esac
+  done
+  local f caller role
+  f="$(ensure_state)"
+  caller="$(resolve_caller "$f")"
+
+  # Agents of their own, still running, other than the caller (hosted roles go with their host)
+  local roles
+  roles=$(jq -r --arg me "$caller" '
+    .agents | to_entries[]
+    | select(.value.stopped != true and (.value.hosted_by // "") == "" and (.value.pane_id // "") != "" and .key != $me)
+    | .key' "$f")
+  echo "## Stopping agents"
+  if [[ -z "$roles" ]]; then
+    echo "  none running"
+  else
+    while IFS= read -r role; do
+      ( cmd_stop "$role" --close ) | sed 's/^/  /'
+    done <<<"$roles"
+  fi
+  echo
+  echo "## Worktrees"
+  cmd_cleanup ${cleanup_args[@]+"${cleanup_args[@]}"}
+  echo
+  log_signal "${caller:-user}" "all" "FINISH" "project finished: agents stopped, worktrees removed, workspace closing"
+  cmd_close
 }
 
 # Bring the share clone forward to the newest release tag, now (the app does this at most
@@ -2793,6 +2869,7 @@ case "$cmd" in
   log-decision) cmd_log_decision "$@" ;;
   feedback)   cmd_feedback "$@" ;;
   cleanup)     cmd_cleanup "$@" ;;
+  finish)      cmd_finish "$@" ;;
   recover)    cmd_recover "$@" ;;
   check-in)   cmd_checkin "$@" ;;
   observe)    cmd_observe ;;
