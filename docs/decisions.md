@@ -49,7 +49,7 @@ Findings from real epic runs that have been worked into skills or DESIGN.md.
 - **Back-channel to orchestrator** → `project-worker/SKILL.md` + `start-project/SKILL.md`: workers message orchestrator directly via `herdr agent prompt`, orchestrator name included in worker prompt.
 - **Worktree cleanup after merge** → `start-project/SKILL.md` Step 5: remove worktree after merge unless sequential chain continues.
 - **Worker must branch from main** → `project-worker/SKILL.md` Step 2b: `git log --oneline main..HEAD` check + rebase if needed.
-- **No shared memory in worktrees** → RESOLVED: workers now start scoped to the repo root and cd into `.worktrees/<ticket>/`. They share project memory, `/resume`, and session list with the primary checkout.
+- **No shared memory in worktrees** → RESOLVED: workers now start scoped to the repo root and cd into `.worktrees/<project>/<ticket>/`. They share project memory, `/resume`, and session list with the primary checkout.
 - **Worker → librarian lifecycle signals** → `start-project/librarian.md`: STARTING → In Progress, DONE → In Code Review, merged → Done. Workers message librarian directly; orchestrator stays lightweight.
 - **Researcher is long-lived** → key decisions above + `start-project/DESIGN.md`: one researcher per epic, accumulates domain knowledge, don't spin up throwaway agents.
 - **Don't make workers research** → key decisions above: workers summarize what they know, researcher investigates.
