@@ -46,10 +46,13 @@ const isPaused = (st) => Boolean(st && st.paused_at && !st.closed_at
 
 const stateOf = (s) => (s === "error" ? "blocked" : s || "idle");
 
-// What an agent is for, from its terminal name: "sierra - lowercase emails" -> "lowercase emails".
-// Names that are just the role (fixed roles) have no purpose of their own.
-function purposeOf(role, name) {
-  const n = (name ?? "").trim();
+// What an agent is for, from its state-file entry: the session title it was spawned with
+// ("sierra — lowercase emails" -> "lowercase emails"; spawn, promote, resume and recycle all
+// record it), or a spinoff's title. Not the terminal name: on hc that is the agent's address,
+// <project>-<role>, and says nothing the role doesn't. A title that is just the role (the main
+// roles) gives no purpose, so the row shows the role alone.
+function purposeOf(role, a) {
+  const n = (a?.spawn?.title || a?.spinoff?.title || "").trim();
   if (!n || n === role) return "";
   const m = new RegExp(`^${role.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[-–—:·|]\\s*(.+)$`, "i").exec(n);
   return (m ? m[1] : n).trim();
@@ -65,18 +68,23 @@ function roster(files) {
     if (!L.project || !L.role || L.role === "deliver") continue; // deliver = queue deliverer, not an agent
     if (t.state && t.state !== "live") continue;
     if (!out.has(L.project)) out.set(L.project, { rows: [] });
-    out.get(L.project).rows.push({ role: L.role, terminal: t.address, name: t.name, status: stateOf(t.status) });
+    out.get(L.project).rows.push({ role: L.role, terminal: t.address, status: stateOf(t.status) });
   }
   for (const [p, entry] of out) {
     const st = files[p];
     entry.workspace = st?.workspace_id;
     const live = new Set(entry.rows.map((r) => r.role));
-    for (const r of entry.rows) r.ticket = st?.agents?.[r.role]?.current_ticket;
+    for (const r of entry.rows) {
+      const a = st?.agents?.[r.role];
+      r.ticket = a?.current_ticket;
+      r.purpose = purposeOf(r.role, a);
+    }
     for (const [role, a] of Object.entries(st?.agents ?? {})) {
       if (live.has(role) || a.hosted_by) continue;
       // A stopped hosted role is un-hosted but keeps its host's pane_id: still not its own agent.
       if (a.pane_id && entry.rows.some((r) => r.terminal === a.pane_id && r.role !== role)) continue;
-      entry.rows.push({ role, status: a.stopped ? "stopped" : "unreachable", ticket: a.current_ticket });
+      entry.rows.push({ role, status: a.stopped ? "stopped" : "unreachable", ticket: a.current_ticket,
+                        purpose: purposeOf(role, a) });
     }
     const byRole = (a, b) => roleRank(a.role) - roleRank(b.role) || a.role.localeCompare(b.role);
     // Running = has a live terminal of its own; everything else is "Done" (stopped, finished, gone).
@@ -400,10 +408,9 @@ export default class ProjectOrchestration extends View {
       const confirming = this.recycleConfirm === key;
       const dot = div().w(8).h(8).rounded(4).flex_none().bg(color[r.status] ?? t.dim);
       const on = Boolean(r.terminal) && focusedSet.has(r.terminal);
-      // Main label: the agent's purpose (from its terminal name), else its ticket, else the role.
+      // Main label: the agent's purpose, else its ticket, else the role.
       // The role name goes in the dim slot unless it is already the main label.
-      const purpose = purposeOf(r.role, r.name);
-      const main = purpose || r.ticket || r.role;
+      const main = r.purpose || r.ticket || r.role;
       const el = h_flex().id(`po-${p}-${r.role}-${r.terminal ?? "x"}`).w_full().gap(8).items_center().px(12).py(4)
         .when(on, (e) => e.bg(t.selected))
         .when(Boolean(r.terminal),(e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => focusTerminal(r.terminal)))
@@ -462,8 +469,9 @@ export default class ProjectOrchestration extends View {
               .child(div().flex_1().text_size(11.5).text_color(t.dim).child(`Done (${entry.done.length})`)))
             .when(dopen, (x) => x.children(entry.done.map((r) =>
               h_flex().id(`po-done-${p}-${r.role}`).gap(8).items_center().px(12).py(3).pl(26)
-                .child(div().flex_1().truncate().text_size(12).text_color(t.dim).child(r.role))
-                .child(div().w(62).text_size(11).text_color(t.dim).child(r.status))))));
+                .child(div().flex_1().truncate().text_size(12).text_color(t.dim).child(r.purpose || r.ticket || r.role))
+                .when(Boolean(r.purpose || r.ticket), (y) => y.child(div().flex_none().text_size(11).text_color(t.dim).child(r.role)))
+                .child(div().w(62).flex_none().text_size(11).text_color(t.dim).child(r.status))))));
         });
     };
 
