@@ -148,8 +148,9 @@ The terminal layer (workspaces, tabs, agent launch, prompt delivery, reads, stat
 ### Researcher can create tickets for scope gaps
 
 When the researcher discovers missing work, it creates child tickets under the project with dependency links, then reports new tickets to the librarian (for tracking) and orchestrator (for DAG update and worker spawning). This applies at two points:
-- **Fresh project with no scope:** researcher creates the initial ticket set from discovery, orchestrator takes over with the DAG.
+- **Fresh project with no scope:** researcher creates the initial ticket set from discovery and confirms the sliced plan with the user in its own pane (it holds the plan), then reports. The orchestrator takes over with the DAG and doesn't re-confirm.
 - **Mid-project gaps:** researcher finds missing work, creates tickets, reports them. Orchestrator updates the DAG and spawns workers when dependencies are met.
+- **Findings from a running worker:** a worker may already be building what it found (often with the user's approval). Before a finding becomes its own ticket, the researcher asks the finder; if it's building it, no ticket. If a ticket is created, the finder is told not to build it. The orchestrator checks the same before spawning for a worker's SCOPE. Without this, two workers ship identical PRs.
 
 The researcher has access to the ticket tracker's MCP tools and permission to create tickets.
 
@@ -187,7 +188,7 @@ Worktrees are the isolation mechanism for concurrent workers. Clear lifecycle ru
 
 **Creation:**
 - The orchestrator creates worktrees, never workers. One worktree per ticket, always from `origin/main`.
-- Path convention: `<repo>/.worktrees/<ticket-key-lowercase>/` (already gitignored).
+- Path convention: `<repo>/.worktrees/<ticket-key-lowercase>/`. Not every repo ignores `.worktrees/`: the orchestrator checks before the first worktree and adds it to `.git/info/exclude` (local, nothing to commit) if missing.
 - Branch naming: `<ticket-key-lowercase>` — matches the directory name. No prefixes, no worker names in the branch.
 - Command: `git -C <repo> worktree add .worktrees/<ticket> -b <ticket> origin/main`
 - Never reuse an existing worktree for a different ticket. When a worker gets a follow-up ticket in a sequential chain, it stays in the same worktree but checks out a new branch (`git checkout -b <new-ticket> origin/main`).

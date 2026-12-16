@@ -136,7 +136,7 @@ You route work. You don't need to know what's in it. Whoever has the context wri
 - Hand-offs between roles you host are your own steps. Don't message a role you host: the CLI refuses it (`error: you host '<role>' yourself`). Wherever this skill says to prompt or ask the librarian or researcher, do that role's work yourself until the role has its own agent.
 - Nobody signals an unassigned role: `project prompt watcher …` fails at once (`has no agent — do it yourself`). Until the watcher has its own agent, each worker watches its own PR's CI, and the librarian sends no WATCH.
 
-If the epic had no tasks, promote the researcher now (§ Promotion), wait for its new-ticket report, then rebuild the DAG (Step 1) and continue at Step 3a.
+If the epic had no tasks, promote the researcher now (§ Promotion) and wait for its new-ticket report. The researcher holds the sliced plan, so it confirms the plan with the user in its own pane before it reports; its report means the user approved it. Don't ask again. Rebuild the DAG (Step 1) from the report and continue at Step 3a.
 
 ## Promotion
 
@@ -217,7 +217,14 @@ For each ticket in wave 1, create a worktree inside the repo, then spawn a worke
 git -C <repo_path> worktree add .worktrees/<ticket-key-lowercase> -b <ticket-key-lowercase> origin/main
 ```
 
-Branch name matches the directory name — always lowercase ticket key, no prefixes. This puts the worktree at `<repo>/.worktrees/<ticket>/` — already gitignored, and inside the repo dir so the Claude session can access it.
+Branch name matches the directory name — always lowercase ticket key, no prefixes. This puts the worktree at `<repo>/.worktrees/<ticket>/`, inside the repo dir so the Claude session can access it.
+
+Not every repo ignores `.worktrees/`. Before the first worktree in a repo, check, and add it to the repo's local exclude file (not `.gitignore`, which would be a change to commit) if it's missing:
+
+```bash
+git -C <repo_path> check-ignore -q .worktrees/x \
+  || echo '.worktrees/' >> "$(git -C <repo_path> rev-parse --path-format=absolute --git-common-dir)/info/exclude"
+```
 
 ### 4b. Name the worker
 
@@ -251,6 +258,8 @@ project assign "$worker_name" <ticket-key>
 ```
 
 Without a tracker, replace the `Ticket:` line with `Task: $(project dir)/tasks/<task-id>.md`. Keep `Context:` for things only you or the librarian know that the ticket doesn't say. Write them to a file. Don't inline them.
+
+**A ticket that came from a running worker's finding** (its SCOPE signal, or a researcher ticket that names a finder): before spawning, make sure the finder isn't already building it. If the researcher's report says it checked with the finder, that's enough. Otherwise `project ask <finder> "Is <finding> in your hands, or should a new worker take <ticket-key>?"`. If the finder is building it, don't spawn; it stays in the finder's ticket. If you spawn, tell the finder in one line: `project prompt <finder> "<finding> is now <ticket-key>, worker <name>. Don't build it."` Two workers building the same fix means two identical PRs.
 
 **Limit concurrency.** Start at most 3 workers simultaneously. Additional wave-1 tickets queue behind them — start the next queued ticket when a running worker completes.
 
@@ -360,7 +369,9 @@ When a worker is `blocked`:
 
 ## Step 6: Worker finished
 
-When a worker signals COMPLETE or DONE, decide its fate in one pass: reuse or shut down.
+When a worker's PR has merged (the merge steps at the end of Step 5a), or a worker with no PR (fast-path, dogfood) sends DONE, decide its fate in one pass: reuse or shut down. A worker with post-merge work stays up until its DONE.
+
+**COMPLETE is not finished.** It means a PR is open, not that the work is done. The worker stays up for CI fixes (it watches its own CI while the watcher is unassigned), tester findings and review comments. Never stop a worker on COMPLETE.
 
 ### 6a. Evaluate reuse
 

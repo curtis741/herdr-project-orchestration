@@ -42,11 +42,12 @@ There's no epic description. The goal is the text after the key in `/start-proje
 
 **Orchestrator**
 - Step 1 reads `$(project dir)/tasks/` instead of the tracker. No task files yet means no tasks: take the no-tasks path (promote the researcher now) and put the goal in its handoff file instead of an epic.
-- When confirming the plan of a ticketless project, offer once: "Stay ticketless, or create an epic and tickets in the tracker now?" If the user picks the tracker, have the researcher create them from the task files, then continue in normal mode with the new epic key. The project key doesn't change.
+- When confirming the plan of a ticketless project, offer once: "Stay ticketless, or create an epic and tickets in the tracker now?" If the user picks the tracker, have the researcher create them from the task files, then continue in normal mode with the new epic key. The project key doesn't change. With no tasks at the start, the researcher makes this offer when it confirms the plan; don't ask again.
 - Recovery reads task statuses from the files instead of the tracker.
 
 **Researcher**
 - Turns the goal (or the user's raw ideas) into tasks: writes task files with wave numbers and `blocked-by`, wherever normal mode says to create tickets. Not every idea becomes a task.
+- Confirms the sliced plan with the user before reporting (researcher.md § Scope boundaries). With no tasks at the start, that question also carries the orchestrator's offer: "Stay ticketless, or create an epic and tickets in the tracker now?"
 - Tells the librarian the dependency summary directly. Then reports the task list and waves to the orchestrator.
 
 **Librarian**
