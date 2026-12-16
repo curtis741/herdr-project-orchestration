@@ -34,7 +34,7 @@ Instead of individual PRs reviewed and merged one at a time, a wave's changes me
 
 1. **All workers in the wave finish** — each has committed changes on their worktree branch
 2. **Orchestrator spawns a merge-reviewer** — a regular worker with a special brief (below)
-3. **Merge-reviewer creates a review branch** from main, merges each worker's branch into it
+3. **Merge-reviewer creates a review branch** `<project-key>-wave-N-review` (e.g. `dog-902-wave-2-review`) from main, merges each worker's branch into it
 4. **Reviews the combined diff** — do the changes make sense together? Conflicts? Regressions?
 5. **Merges the review branch to main** (fast-forward or merge commit, reviewer's judgment)
 6. **Signals the orchestrator:** `"Wave N merged to main. Ready for wave N+1."`
@@ -53,15 +53,23 @@ Worker branches to merge:
   - dog-002 (worker bravo): <one-line summary>
 
 Steps:
-1. git checkout -b wave-N-review origin/main
+1. git fetch origin
+   git rev-parse --verify --quiet refs/heads/dog-xxxx-wave-N-review \
+     && { echo "dog-xxxx-wave-N-review already exists: stale branch"; exit 1; }
+   git checkout -b dog-xxxx-wave-N-review origin/main
+   If the branch already exists, stop. Don't reuse, reset or delete it:
+   signal the orchestrator "BLOCKED — dog-xxxx-wave-N-review already exists"
+   and wait.
 2. For each branch: git merge <branch> (resolve conflicts if any)
 3. Review the combined diff: git diff main..HEAD
 4. Check: do the changes cohere? Any obvious conflicts or regressions?
-5. If good: git checkout main && git merge wave-N-review --ff-only
+5. If good: git checkout main && git merge dog-xxxx-wave-N-review --ff-only
 6. Signal the orchestrator: "Wave N merged to main. Summary: <what changed>"
 
 If there are problems, signal the orchestrator with what's wrong and which worker needs to fix it.
 ```
+
+The review branch is named after the project key (`dog-902-wave-2-review`, not `wave-2-review`), so a branch left over from another dogfood project can't collide with it. If it exists anyway, it's left from an earlier run of this project. Reusing it would review stale commits, so the reviewer stops and asks. The same goes for the orchestrator if it creates the reviewer's worktree on the review branch: check that the branch doesn't exist first, and run `git worktree add -b` on its own, not chained with `;` or `||` where a failure goes unseen.
 
 ## Librarian behavior in dogfood mode
 
