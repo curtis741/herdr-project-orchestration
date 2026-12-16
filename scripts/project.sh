@@ -195,10 +195,13 @@ Commands:
         [--task TEXT | --task-file PATH | --task -] [--wait [--timeout MS]]
                                    Open a tab, start an agent with its first task, register the role
   host <role>                      Take on a role yourself (registry points it at your terminal)
-  promote <role> [spawn options] --task-file PATH
-                                   Give a hosted role its own agent; the host is never stopped
+  promote <role> [spawn options] (--task-file PATH | --resume)
+                                   Give a hosted or adopted role its own agent; the host is never stopped
   rename <role> <label>            Rename a role's tab
   register <role>                   Register this agent (records pane + session; sends no signal)
+  adopt <epic-key> <role> [label] [--session ID]
+                                   Make this plain session <role> in a project (new or running);
+                                   the orchestrator starts it, from <role>.handoff.md or --resume
   stop <role> [--close]            Stop an agent (preserves session ID); --close also closes its pane.
                                    A hosted role is just un-hosted (unassigned); the host is never stopped or closed
   next-worker                      Print the next unused worker name (NATO alphabet, then alpha2...)
@@ -210,7 +213,7 @@ Commands:
                                    Send, wait, read and print the reply (blocking)
   read <role> [--lines N]          Read an agent's recent pane output (non-blocking)
   roster                           Print the current role → pane ID map
-  status [role]                    Agent states for all roles, or one word (working|idle|blocked|done|stopped|unassigned|unreachable) for a role
+  status [role]                    Agent states for all roles, or one word (working|idle|blocked|done|stopped|adopted|unassigned|unreachable) for a role
   info                             Print epic key and workspace ID (JSON)
   name                             Print the current project's key; exit 1 if there is none
   research <question>               Ask a research question (async, answer comes back via prompt)
@@ -398,6 +401,7 @@ KNOWN_ROLES=(librarian researcher watcher)
 is_unassigned() {
   local f="$1" role="$2" r
   [[ -n "$(read_pane "$f" "$role")" ]] && return 1
+  [[ -n "$(jq -r --arg r "$role" '.agents[$r].adopted.at // empty' "$f")" ]] && return 1
   for r in "${KNOWN_ROLES[@]}"; do [[ "$r" == "$role" ]] && return 0; done
   return 1
 }
@@ -413,14 +417,14 @@ refuse_unassigned() {
 
 # Make <host> (at <pane>) host every default role that has no live agent of its own.
 # Roles already hosted by <host> follow it to <pane>. Roles with their own live agent,
-# or hosted by someone else, are left alone. History keys (session ids etc.) stay.
+# hosted by someone else, or adopted (waiting to be promoted) are left alone. History keys (session ids etc.) stay.
 _host_defaults() {
   local f="$1" host="$2" pane="$3" r tmp
   for r in "${DEFAULT_HOSTED_ROLES[@]}"; do
     tmp="${f}.tmp.$$"
     jq --arg r "$r" --arg host "$host" --arg pane "$pane" \
       '(.agents[$r] // {}) as $e
-       | if ($e == {}) or ($e.stopped == true) or (($e.hosted_by // "") == $host)
+       | if ($e.adopted == null) and (($e == {}) or ($e.stopped == true) or (($e.hosted_by // "") == $host))
          then .agents[$r] = ($e | del(.stopped, .stopped_at, .predecessor_pane))
                             + {pane_id: $pane, hosted_by: $host, hosted_at: ($e.hosted_at // (now | todate))}
          else . end' "$f" > "$tmp" && mv "$tmp" "$f"
@@ -489,9 +493,44 @@ cmd_start() {
     exit 1
   fi
 
+  # The state file holds the project name in lowercase; the task keeps the key as given.
+  local key="$name"
+  name="$(echo "$name" | tr '[:upper:]' '[:lower:]')"
+
+  # Roles adopted before the project started (`project adopt`) wait in a state file
+  # with no workspace. Keep them, and the label adopt recorded.
+  local f="$PROJECTS_DIR/$name.json" keep="{}"
+  if [[ -f "$f" && -z "$(read_field "$f" workspace_id)" ]]; then
+    keep="$(jq -c '.agents // {}' "$f")"
+    [[ -n "$label" ]] || label="$(read_field "$f" label)"
+  fi
+
   # Default workspace label to the project name
   if [[ -z "$label" ]]; then
     label="$name"
+  fi
+
+  # An adopted orchestrator is started here: fresh from its handoff if it wrote one,
+  # else its session is resumed. Either way /start-project is its task.
+  local orch_cwd="$PWD" orch_args=(-n orchestrator) orch_note=""
+  local handoff="$PROJECTS_DIR/$name/orchestrator.handoff.md"
+  if [[ "$(jq -r '.orchestrator.adopted | type' <<<"$keep")" == "object" ]]; then
+    if [[ -f "$handoff" ]]; then
+      orch_note="You were adopted as this project's orchestrator. Read $handoff first: it is what you knew before the project started."
+    else
+      local a_sid a_pane a_state
+      a_sid="$(jq -r '.orchestrator.session_id // empty' <<<"$keep")"
+      a_pane="$(jq -r '.orchestrator.adopted.pane // empty' <<<"$keep")"
+      a_state="$([[ -z "$a_pane" ]] || be_state "$a_pane")"
+      case "$a_state" in
+        working|idle|blocked)
+          echo "error: the session that adopted the orchestrator is still running in $a_pane — exit it first, then run project start again from a terminal" >&2
+          exit 1 ;;
+      esac
+      orch_cwd="$(jq -r --arg d "$PWD" '.orchestrator.adopted.cwd // $d' <<<"$keep")"
+      orch_args=(--resume "$a_sid" -n orchestrator)
+      orch_note="You adopted this project as its orchestrator earlier in this session. Carry on from what you already hold."
+    fi
   fi
 
   # Create the workspace
@@ -499,8 +538,14 @@ cmd_start() {
   read -r ws_id pane_id < <(be_workspace_create "$PWD" "$label" "$name" false) || exit 1
   echo "workspace created: $ws_id (pane $pane_id)" >&2
 
-  # Initialize the project with the workspace ID
+  # Initialize the project with the workspace ID (adopted roles are merged back below)
+  [[ "$keep" == "{}" ]] || rm -f "$f"
   eval "$(cmd_init "$name" "$ws_id")"
+  if [[ "$keep" != "{}" ]]; then
+    local tmp="${f}.tmp.$$"
+    jq --argjson keep "$keep" --arg label "$label" '.agents = $keep + .agents | .label = $label' "$f" > "$tmp" && mv "$tmp" "$f"
+    echo "kept adopted roles: $(jq -r 'keys | join(", ")' <<<"$keep")" >&2
+  fi
 
   # Start the agent in the workspace's root pane and hand it the skill as its first task.
   # The orchestrator is registered (under the right pane) before it can run anything.
@@ -509,11 +554,14 @@ cmd_start() {
   _pre_start() { cmd_register orchestrator "$1" "$3"; }
   # A ticketless or dogfood project's goal is its label; pass it along so the orchestrator
   # starts from it.
-  local task="/start-project $name"
-  case "$(echo "$name" | tr '[:upper:]' '[:lower:]')" in
+  local task="/start-project $key"
+  case "$name" in
     work-*|dog-*) [[ "$label" == "$name" ]] || task="$task $label" ;;
   esac
-  _spawn_agent --pre-task _pre_start --root "$root_pane" --echo "$ws_id" "$PWD" "orchestrator" "$name" orchestrator "$task" -n orchestrator
+  [[ -z "$orch_note" ]] || task="$task
+
+$orch_note"
+  _spawn_agent --pre-task _pre_start --root "$root_pane" --echo "$ws_id" "$orch_cwd" "orchestrator" "$name" orchestrator "$task" "${orch_args[@]}"
   echo "orchestrator agent started in $pane_id" >&2
   [[ "$SPAWN_RC" -eq 0 ]] || exit "$SPAWN_RC"
 
@@ -555,6 +603,7 @@ cmd_register() {
        then .agents[$role].predecessor_pane = $old.pane_id else . end
      | del(.agents[$role].stopped) | del(.agents[$role].stopped_at)
      | del(.agents[$role].hosted_by) | del(.agents[$role].hosted_at)
+     | del(.agents[$role].adopted)
      | del(.paused_at)
      # roles this agent hosts follow it when it moves to a new terminal (takeover)
      | if ($old.pane_id // "") != "" and $old.pane_id != $pane
@@ -571,6 +620,80 @@ cmd_register() {
   log_signal "$role" "-" "REGISTER" "$role registered"
 
   echo "registered: $role → $pane_id"
+}
+
+# A plain session that already holds a role's context joins a project as that role.
+# Records this session (ID, cwd, terminal) under <role>, marked adopted and not live
+# (stopped). Creates the state file without a workspace if the project is new; then
+# `project start <key>` keeps the entry and the orchestrator promotes the role at boot:
+# fresh from $(project dir)/<role>.handoff.md if the session wrote one, else --resume.
+# An adopted orchestrator is started by `project start` itself.
+cmd_adopt() {
+  local name="" role="" label="" sid="${CLAUDE_CODE_SESSION_ID:-}" pos=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --session) sid="${2:?--session needs a value}"; shift 2 ;;
+      -*) echo "error: unknown option '$1'" >&2; exit 1 ;;
+      *) pos+=("$1"); shift ;;
+    esac
+  done
+  name="${pos[0]:-}"; role="${pos[1]:-}"; label="${pos[2]:-}"
+  if [[ -z "$name" || -z "$role" ]]; then
+    echo "usage: project adopt <epic-key> <role> [label] [--session ID]" >&2
+    exit 1
+  fi
+  name="$(echo "$name" | tr '[:upper:]' '[:lower:]')"
+  if [[ "$name" == dog-* ]] && ! in_plugin_repo; then
+    echo "error: DOG- (dogfood) projects only run inside a checkout of the project-orchestration plugin repo" >&2
+    exit 1
+  fi
+  local pane
+  pane="$(be_self)"
+  [[ -n "$sid" || -z "$pane" ]] || sid="$(be_session "$pane")"
+  if [[ -z "$sid" ]]; then
+    echo "error: can't tell this session's ID — pass --session <id>" >&2
+    exit 1
+  fi
+
+  export HERDR_PROJECT="$name"
+  local f="$PROJECTS_DIR/$name.json" ws=""
+  if [[ -f "$f" ]]; then
+    ws="$(read_field "$f" "workspace_id")"
+    local e_pane e_stopped e_host
+    e_pane="$(read_pane "$f" "$role")"
+    e_stopped="$(jq -r --arg r "$role" '.agents[$r].stopped // false' "$f")"
+    e_host="$(read_host "$role" "$f")"
+    if [[ -n "$e_pane" && "$e_stopped" != "true" && -z "$e_host" && "$e_pane" != "$pane" ]] && [[ -n "$(be_state "$e_pane")" ]]; then
+      echo "error: role '$role' already has a live agent ($e_pane)" >&2
+      exit 1
+    fi
+  else
+    cmd_init "$name" "" >/dev/null || exit 1
+  fi
+
+  local tmp="${f}.tmp.$$"
+  jq --arg role "$role" --arg sid "$sid" --arg pane "$pane" --arg cwd "$PWD" --arg label "$label" \
+    '(.agents[$role] // {}) as $old
+     | .agents[$role] = ($old | del(.hosted_by, .hosted_at, .predecessor_pane, .tab_id, .spawn))
+         + {pane_id: $pane, session_id: $sid, stopped: true, stopped_at: (now | todate),
+            adopted: {cwd: $cwd, pane: $pane, at: (now | todate)}}
+     | if ($old.session_id // "") != "" and $old.session_id != $sid
+       then .agents[$role].previous_sessions = (($old.previous_sessions // []) | if index($old.session_id) then . else . + [$old.session_id] end)
+       else . end
+     | if $label != "" and (.label // "") == "" then .label = $label else . end' \
+    "$f" > "$tmp" && mv "$tmp" "$f"
+  log_signal "$role" "-" "ADOPT" "$role adopted from session $sid${pane:+ in $pane}"
+
+  local dir
+  dir="$(project_dir)"
+  echo "adopted: this session is '$role' in $name (not live until the orchestrator starts it)"
+  echo "project dir: $dir"
+  echo "Finish your artifacts there. For a fresh start, write $dir/$role.handoff.md; without one your whole session is resumed. Then exit this session."
+  if [[ -n "$ws" ]]; then
+    echo "The project is running: tell its orchestrator to promote the adopted role '$role'."
+  else
+    echo "Start the project with: project start $name${label:+ \"$label\"}"
+  fi
 }
 
 cmd_next_worker() {
@@ -713,7 +836,7 @@ cmd_prompt() {
   local caller
   caller="$(resolve_caller "$f")"
   refuse_unassigned "$f" "$role" "$caller" "Original: $message"
-  if [[ -z "$pane" ]]; then
+  if [[ -z "$pane" && "$(jq -r --arg r "$role" '.agents[$r].stopped // false' "$f")" != "true" ]]; then
     echo "error: role '$role' not registered — run 'project register $role <pane-id>'" >&2
     jq -r '.agents | keys[]' "$f" >&2
     exit 1
@@ -857,7 +980,7 @@ cmd_ask() {
   local caller
   caller="$(resolve_caller "$f")"
   refuse_unassigned "$f" "$role" "$caller" "Original question: $message"
-  if [[ -z "$pane" ]]; then
+  if [[ -z "$pane" && "$(jq -r --arg r "$role" '.agents[$r].stopped // false' "$f")" != "true" ]]; then
     echo "error: role '$role' not registered" >&2
     exit 1
   fi
@@ -966,6 +1089,9 @@ cmd_status() {
   if [[ -n "${1:-}" ]]; then
     # Single-role form: one state word, for scripts and for blocked-worker checks.
     local one="$1" one_pane
+    if [[ -n "$(jq -r --arg r "$one" '.agents[$r].adopted.at // empty' "$f")" ]]; then
+      echo "adopted"; return 0
+    fi
     if [[ "$(jq -r --arg r "$one" '.agents[$r].stopped // false' "$f")" == "true" ]]; then
       echo "stopped"; return 0
     fi
@@ -1002,7 +1128,9 @@ cmd_status() {
     local is_stopped
     is_stopped=$(jq -r --arg role "$role" '.agents[$role].stopped // false' "$f")
     local status
-    if [[ "$is_stopped" == "true" ]]; then
+    if [[ -n "$(jq -r --arg role "$role" '.agents[$role].adopted.at // empty' "$f")" ]]; then
+      status="adopted"
+    elif [[ "$is_stopped" == "true" ]]; then
       status="stopped"
     else
       status="$(be_state "$pane")"; status="${status:-unreachable}"
@@ -2364,11 +2492,11 @@ cmd_spawn() {
     exit 1
   fi
   shift
-  local cwd="$PWD" label="$role" title="$role" resume=false takeover=false
+  local cwd="$PWD" cwd_given=false label="$role" title="$role" resume=false takeover=false
   local task="" have_task=false wait_args=()
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --cwd)       cwd="${2:?--cwd needs a value}"; shift 2 ;;
+      --cwd)       cwd="${2:?--cwd needs a value}"; cwd_given=true; shift 2 ;;
       --label)     label="${2:?--label needs a value}"; shift 2 ;;
       --title)     title="${2:?--title needs a value}"; shift 2 ;;
       --resume)    resume=true; shift ;;
@@ -2399,9 +2527,10 @@ cmd_spawn() {
 
   # A hosted role has no agent of its own to replace: spawning for it is a promotion.
   # The host keeps its terminal; there is no predecessor to take over from or retire.
-  local old_pane hosted_by
+  local old_pane hosted_by adopted
   hosted_by="$(read_host "$role" "$f")"
-  [[ -n "$hosted_by" ]] && takeover=false
+  adopted="$(jq -r --arg r "$role" '.agents[$r].adopted.at // empty' "$f")"
+  [[ -n "$hosted_by" || -n "$adopted" ]] && takeover=false
   old_pane="$(read_pane "$f" "$role")"
   if [[ -z "$hosted_by" && -n "$old_pane" ]] && [[ "$(jq -r --arg r "$role" '.agents[$r].stopped // false' "$f")" != "true" ]] && ! $takeover && [[ -n "$(be_state "$old_pane")" ]]; then
     echo "error: role '$role' is live in an existing pane — 'project stop $role --close' first, or pass --takeover" >&2
@@ -2416,6 +2545,19 @@ cmd_spawn() {
       exit 1
     fi
     claude_args=(--resume "$sid" -n "$title")
+    # An adopted session resumes where it ran (sessions are stored per directory), and
+    # never while that session is still running: two processes would share it.
+    local a_cwd a_pane
+    a_cwd="$(jq -r --arg r "$role" '.agents[$r].adopted.cwd // empty' "$f")"
+    a_pane="$(jq -r --arg r "$role" '.agents[$r].adopted.pane // empty' "$f")"
+    if [[ -n "$a_cwd" ]] && ! $cwd_given; then cwd="$a_cwd"; fi
+    if [[ -n "$a_pane" ]]; then
+      case "$(be_state "$a_pane")" in
+        working|idle|blocked)
+          echo "error: the session that adopted '$role' is still running in $a_pane — ask the user to exit it, then retry" >&2
+          exit 1 ;;
+      esac
+    fi
   fi
 
   # Pre-register (before the agent can run anything) so the role shows up in roster/status
@@ -2426,13 +2568,15 @@ cmd_spawn() {
     jq --arg role "$role" --arg pane "$1" --arg tab "$2" --argjson tk "$takeover" \
        --arg cwd "$cwd" --arg label "$label" --arg title "$title" \
       '(if $tk then .
-        else .agents[$role] = ((.agents[$role] // {}) | del(.stopped, .stopped_at, .predecessor_pane, .hosted_by, .hosted_at))
+        else .agents[$role] = ((.agents[$role] // {}) | del(.stopped, .stopped_at, .predecessor_pane, .hosted_by, .hosted_at, .adopted))
                + {pane_id: $pane, tab_id: $tab, spawned_at: (now | todate),
                   spawn: {cwd: $cwd, label: $label, title: $title}} end)
        | del(.paused_at)' \
       "$f" > "$tmp" && mv "$tmp" "$f"
     if [[ -n "$hosted_by" ]]; then
       log_signal "$hosted_by" "$role" "PROMOTE" "$role$($resume && echo ' (resume)') — was hosted by $hosted_by"
+    elif [[ -n "$adopted" ]]; then
+      log_signal "orchestrator" "$role" "PROMOTE" "$role$($resume && echo ' (resume)') — was adopted"
     fi
     log_signal "orchestrator" "$role" "SPAWN" "$role$($resume && echo ' (resume)')"
   }
@@ -2452,6 +2596,8 @@ cmd_spawn() {
   [[ "$SPAWN_RC" -eq 0 ]] || exit "$SPAWN_RC"
   if [[ -n "$hosted_by" ]]; then
     echo "spawned: $role (promoted — was hosted by $hosted_by, which keeps running)"
+  elif [[ -n "$adopted" ]]; then
+    echo "spawned: $role (promoted — was adopted$($resume && echo ', session resumed'))"
   else
     echo "spawned: $role"
   fi
@@ -2487,15 +2633,16 @@ cmd_host() {
   fi
   local tmp="${f}.tmp.$$"
   jq --arg r "$role" --arg host "$caller" --arg pane "$pane" \
-    '.agents[$r] = ((.agents[$r] // {}) | del(.stopped, .stopped_at, .predecessor_pane))
+    '.agents[$r] = ((.agents[$r] // {}) | del(.stopped, .stopped_at, .predecessor_pane, .adopted))
        + {pane_id: $pane, hosted_by: $host, hosted_at: (now | todate)}' \
     "$f" > "$tmp" && mv "$tmp" "$f"
   log_signal "$caller" "$role" "HOST" "$caller hosts $role"
   echo "hosted: $role by $caller — messages for it arrive prefixed '[to $role] '; don't message the role, you are it"
 }
 
-# Give a hosted role its own agent. A spawn that is seeded from a handoff the host
-# wrote (--task / --task-file), or resumes the role's old session (--resume).
+# Give a hosted or adopted role its own agent. A spawn that is seeded from a handoff the
+# host (or adopting session) wrote (--task / --task-file), or resumes the role's old
+# session (--resume; for an adopted role, the adopting session in its own directory).
 # The host is never stopped or closed; it just stops hosting the role.
 cmd_promote() {
   local role="${1:-}"
@@ -2504,16 +2651,17 @@ cmd_promote() {
     echo "                       [--task TEXT | --task-file PATH | --task -] [--wait [--timeout MS]]" >&2
     exit 1
   fi
-  local f host
+  local f host adopted
   f="$(ensure_state)"
   host="$(read_host "$role" "$f")"
+  adopted="$(jq -r --arg r "$role" '.agents[$r].adopted.at // empty' "$f")"
   # Unassigned: nothing to hand off; promoting just assigns it (a plain spawn).
-  if [[ -z "$host" ]] && is_unassigned "$f" "$role"; then
+  if [[ -z "$host" && -z "$adopted" ]] && is_unassigned "$f" "$role"; then
     cmd_spawn "$@"
     return
   fi
-  if [[ -z "$host" ]]; then
-    echo "error: role '$role' is not hosted — nothing to promote (use 'project spawn $role')" >&2
+  if [[ -z "$host" && -z "$adopted" ]]; then
+    echo "error: role '$role' is not hosted or adopted — nothing to promote (use 'project spawn $role')" >&2
     exit 1
   fi
   local a have_seed=false
@@ -2761,6 +2909,7 @@ case "$cmd" in
   start)      cmd_start "$@" ;;
   init)       cmd_init "$@" ;;
   register)    cmd_register "$@" ;;
+  adopt)       cmd_adopt "$@" ;;
   stop)        cmd_stop "$@" ;;
   spawn)       cmd_spawn "$@" ;;
   host)        cmd_host "$@" ;;
