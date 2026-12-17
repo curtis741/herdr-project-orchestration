@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.17.0
+
+- **`project adopt <key> <role>`: a regular session joins a project as a role.** Run it from a session that already holds the context (say, one that triaged a backlog and wrote task files). It records the session under the role. Then distill to `$(project dir)/<role>.handoff.md` and exit, or just exit, and run `project start <key>`: the orchestrator brings the role back fresh from the handoff, or resumes the whole session. An adopted orchestrator is started by `project start` itself.
+- **Worktrees live under the project: `.worktrees/<project>/<ticket>/`.** `project cleanup` only touches this project's worktrees (and older un-namespaced ones it assigned), keeps any with uncommitted changes, and works from a linked checkout. New **`project finish`** ends a project: stops every agent, cleans up its worktrees, closes the workspace. It's the last command of Step 7.
+- **`project feedback` writes to one log for every project**, `~/.herdr/projects/feedback.md`, each entry tagged `<project>/<agent>`. It outlives the project. `project feedback --help` prints usage instead of logging it. Check-in shows only a count of this project's new entries.
+- **Workers close themselves after their last DONE**, and the orchestrator doesn't stop a worker on COMPLETE (a PR is open, the work isn't done). A worker whose approach changes within the same goal tells the librarian if a reported PR was closed, instead of sending SCOPE. Workers push back on suggestions that don't fit the code, ask you directly in their own pane when only you can unblock them, load the context files the repo routes them to, and isolate tests when running in parallel.
+- **Librarian catches up on merges it wasn't told about**, checks claims against main before answering, records researcher findings without relaying them, and only sends WATCH when a watcher is running.
+- **The researcher confirms a sliced plan with you before wave 1 spawns**, and a finding that came from a running worker isn't spawned as a second build.
+- **A resumed agent takes the first prompt** (Herdr app): `spawn --resume` waits until the agent is ready, so a prompt right after it is submitted instead of left in the input box.
+- **Projects panel labels come from the spawn title**, fixing 0.16.0 rows that read `<project>-<role> … <role>` on the Herdr app.
+- **Dogfood review branches are named `<project>-wave-N-review`** and the reviewer stops if one already exists.
+
 ## 0.16.0
 
 - **Projects panel: agents are labeled by what they're doing.** A worker named `sierra - lowercase emails` shows as **lowercase emails**, with `sierra` dimmed beside it, instead of the role name and ticket key. Fixed roles still show their role name; a worker with no purpose in its name falls back to its ticket key.
