@@ -455,7 +455,7 @@ export default class ProjectOrchestration extends View {
         .child(r.status === "working" ? dot.loop("opacity", { from: 0.35, to: 1, period: 1200 }) : dot)
         .child(div().flex_1().truncate().text_size(12.5).text_color(r.terminal ? t.foreground : t.muted).child(main))
         .when(main !== r.role, (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(r.role)))
-        .child(div().w(62).flex_none().text_size(11).text_color(color[r.status] ?? t.dim).child(r.status))
+        .child(div().w(62).flex_none().text_right().text_size(11).text_color(color[r.status] ?? t.dim).child(r.status))
         .when(Boolean(busy), (e) => e.child(div().text_size(11).text_color(t.dim).child(busy)))
         .when(Boolean(confirming), (e) => e
           .child(div().text_size(11).text_color(t.blocked).child(rowWhat[confirming]))
@@ -535,7 +535,7 @@ export default class ProjectOrchestration extends View {
               h_flex().id(`po-done-${p}-${r.role}`).gap(8).items_center().px(12).py(3).pl(26)
                 .child(div().flex_1().truncate().text_size(12).text_color(t.dim).child(r.purpose || r.ticket || r.role))
                 .when(Boolean(r.purpose || r.ticket), (y) => y.child(div().flex_none().text_size(11).text_color(t.dim).child(r.role)))
-                .child(div().w(62).flex_none().text_size(11).text_color(t.dim).child(r.status))))));
+                .child(div().w(62).flex_none().text_right().text_size(11).text_color(t.dim).child(r.status))))));
         });
     };
 
