@@ -111,6 +111,13 @@ function focusTerminal(address) {
   else run("terminal.peek", { terminal: address });
 }
 
+// A row's labels: the main one (purpose, else ticket, else role), then "ticket, role" in the dim
+// slot, leaving out whichever is already the main label.
+const labelsOf = (r) => {
+  const main = r.purpose || r.ticket || r.role;
+  return { main, sub: [r.ticket, r.role].filter((x) => x && x !== main).join(", ") };
+};
+
 const tail = (s, n = 400) => (s ?? "").trim().split("\n").slice(-6).join("\n").slice(-n);
 
 export default class ProjectOrchestration extends View {
@@ -465,13 +472,13 @@ export default class ProjectOrchestration extends View {
       const on = Boolean(r.terminal) && focusedSet.has(r.terminal);
       // Main label: the agent's purpose, else its ticket, else the role.
       // The role name goes in the dim slot unless it is already the main label.
-      const main = r.purpose || r.ticket || r.role;
+      const { main, sub } = labelsOf(r);
       const menuable = Boolean(r.terminal) && !busy && !confirming;
       const el = h_flex().id(`po-${p}-${r.role}-${r.terminal ?? "x"}`).w_full().gap(8).items_center().px(12).py(4)
         .when(on, (e) => e.bg(t.selected))
         .when(Boolean(r.terminal),(e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => focusTerminal(r.terminal)))
         .child(div().flex_1().truncate().text_size(12.5).text_color(r.terminal ? t.foreground : t.muted).child(main))
-        .when(main !== r.role, (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(r.role)))
+        .when(Boolean(sub), (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(sub)))
         .child(div().id(`po-st-${p}-${r.role}`).flex_none().tooltip(r.status).child(mark))
         .when(Boolean(busy), (e) => e.child(div().text_size(11).text_color(t.dim).child(busy)))
         .when(Boolean(confirming), (e) => e
@@ -551,8 +558,8 @@ export default class ProjectOrchestration extends View {
               .child(div().flex_1().text_size(11.5).text_color(t.dim).child(`Done (${entry.done.length})`)))
             .when(dopen, (x) => x.children(entry.done.map((r) =>
               h_flex().id(`po-done-${p}-${r.role}`).gap(8).items_center().px(12).py(3).pl(26)
-                .child(div().flex_1().truncate().text_size(12).text_color(t.dim).child(r.purpose || r.ticket || r.role))
-                .when(Boolean(r.purpose || r.ticket), (y) => y.child(div().flex_none().text_size(11).text_color(t.dim).child(r.role)))
+                .child(div().flex_1().truncate().text_size(12).text_color(t.dim).child(labelsOf(r).main))
+                .when(Boolean(labelsOf(r).sub), (y) => y.child(div().flex_none().text_size(11).text_color(t.dim).child(labelsOf(r).sub)))
                 .child(div().flex_none().text_size(11).text_color(t.dim).child(r.status))))));
         });
     };
