@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.18.0
+
+- **Projects panel ☰ menus.** Each project's ☰ has Spinoff, Promote <role>, Dump and Finish (Wrap up through the orchestrator, or Now); each agent row's ☰ has Recycle and Close. Nothing changes for running agents.
+- **Start with roles on their own agents.** `project start --with librarian,researcher,watcher`, or the Start dialog's checkboxes.
+
 ## 0.17.0
 
 - **`project adopt <key> <role>`: a regular session joins a project as a role.** Run it from a session that already holds the context (say, one that triaged a backlog and wrote task files). It records the session under the role. Then distill to `$(project dir)/<role>.handoff.md` and exit, or just exit, and run `project start <key>`: the orchestrator brings the role back fresh from the handoff, or resumes the whole session. An adopted orchestrator is started by `project start` itself.
