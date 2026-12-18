@@ -4,7 +4,7 @@
 // re-implements it. One mod, three views: the panel, and (props.view === "start" | "spinoff") the dialogs.
 
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Popover } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Popover, Checkbox } from "gpui-base";
 import * as fs from "fs/promises";
 import { exec, home, appHome, checking, terminals, agents, run, theme, props, notify,
          readTextFile, openOverlay, closeOverlay, pickFolder, focused } from "herdr";
@@ -315,6 +315,7 @@ export default class ProjectOrchestration extends View {
   initStart(cx) {
     this.key = ""; this.label = ""; this.folder = focused()?.cwd ?? home();
     this.err = ""; this.starting = false; this.focusIn = "key";
+    this.staff = { librarian: false, researcher: false, watcher: false };
     this.keyIn = InputState.new({ placeholder: "epic key, e.g. APP-1234 (empty: no tracker)" });
     this.labelIn = InputState.new({ placeholder: "label, e.g. User auth migration (required without a key)" });
     this.keyIn.on("change", (_e, cx) => { this.key = this.keyIn.value(); cx.notify(); });
@@ -336,7 +337,10 @@ export default class ProjectOrchestration extends View {
     const label = this.label.trim() || key;
     cx.spawn(async (cx) => {
       try {
-        const r = await exec("env", ["PROJECT_BACKEND=hc", PROJECT_BIN(), "start", key, label],
+        const staff = Object.keys(this.staff).filter((r) => this.staff[r]);
+        const args = ["PROJECT_BACKEND=hc", PROJECT_BIN(), "start", key, label];
+        if (staff.length) args.push("--with", staff.join(","));
+        const r = await exec("env", args,
           { cwd: this.folder, timeout: 180000 });
         if (r.code !== 0) throw new Error(tail(r.stderr || r.stdout));
         const ws = /workspace (\S+?)[,)]/.exec(r.stderr + r.stdout)?.[1];
@@ -362,6 +366,13 @@ export default class ProjectOrchestration extends View {
       .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
       .text_color(primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium().cursor_pointer()
       .hover((s) => s.opacity(0.88)).on_click(action).child(text);
+    const check = (role) => Checkbox.new(`po-staff-${role}`).checked(this.staff[role])
+      .on_change((v, cx) => { this.staff[role] = v; cx.notify(); })
+      .h_flex().gap(6).items_center().cursor_pointer()
+      .child(div().size(14).rounded(4).border_1().border_color(this.staff[role] ? t.solid : t.input)
+        .bg(this.staff[role] ? t.solid : t.background).text_size(10).text_color(t.solid_foreground)
+        .flex().items_center().justify_center().child(this.staff[role] ? "✓" : ""))
+      .child(div().text_size(12.3).child(role));
     return v_flex().id("po-start").track_focus(this.handle)
       .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(p.overlay); cx.stop_propagation(); } })
       .w_full().min_h(0).p(18).bg(t.popover).text_color(t.foreground)
@@ -378,6 +389,8 @@ export default class ProjectOrchestration extends View {
         .child(button("po-pick", "Choose…", false, (_e, cx) => {
           cx.spawn(async (cx) => { const f = await pickFolder({ prompt: "Use" }); if (f) this.folder = f; cx.notify(); });
         })))
+      .child(label("Own agent from the start (default: the orchestrator hosts them until needed)"))
+      .child(h_flex().gap(16).child(check("librarian")).child(check("researcher")).child(check("watcher")))
       .when(Boolean(this.err), (el) => el.child(div().pt(10).text_size(11.5).text_color(t.blocked).child(this.err)))
       .child(h_flex().pt(20).gap(8).justify_end()
         .child(button("po-cancel", "Cancel", false, () => closeOverlay(p.overlay)))
@@ -494,7 +507,7 @@ export default class ProjectOrchestration extends View {
       .child(h_flex().items_center().px(12).py(8).gap(8)
         .child(div().flex_1().text_size(13).font_semibold().child("Projects"))
         .child(mini("po-start-btn", "+ Start", t.accent, () =>
-          openOverlay({ mod: MOD, props: { view: "start" }, kind: "dialog", width: 420, height: 330 }))))
+          openOverlay({ mod: MOD, props: { view: "start" }, kind: "dialog", width: 420, height: 390 }))))
       .when(Boolean(this.setupErr), (e) => e.child(v_flex().px(12).py(6).gap(4)
         .child(div().text_size(12).text_color(t.blocked).child(`Setup problem: ${this.setupErr.msg}`))
         .child(div().text_size(11).text_color(t.dim).child("Run in a terminal, then restart the app:"))

@@ -68,6 +68,8 @@ Put the staffing in one line in that question's lead text: "Starting small: I ho
 
 **Adopted roles.** If `project status` lists a role as `adopted`, a session that already held that role's context joined the project before it started (`project adopt`). Name it in the staffing line ("the researcher you adopted gets its own agent"): it's promoted in Step 3 (§ Adopted roles) without a separate question. An adopted researcher stands in for the no-tasks researcher. For an adopted worker, the plan question also asks which ticket it holds.
 
+**Staffed roles.** If `project status` lists a role as `staffed`, the user started the project with that role on its own agent (`project start --with`, or a checkbox in the app's Start dialog). Don't host it or propose promoting it. Name it in the staffing line ("the librarian and watcher get their own agents now, as you asked"): it's spawned in Step 3 (§ Staffed roles). A staffed researcher stands in for the no-tasks researcher.
+
 ## Step 2: Determine repo mapping
 
 Check each ticket's labels, components, or description for which repo it targets. If the epic spans multiple repos, map each ticket to its repo path based on the labels. Example:
@@ -131,7 +133,7 @@ You route work. You don't need to know what's in it. Whoever has the context wri
 
 ### Roles start hosted
 
-`project register orchestrator` (above) makes you the host of the librarian and researcher. Nothing is spawned for them at startup, so senders never change. The watcher is **unassigned**: no agent holds it (`project status watcher` → `unassigned`).
+`project register orchestrator` (above) makes you the host of the librarian and researcher, unless they're staffed (§ Staffed roles). Nothing is spawned for hosted roles at startup, so senders never change. The watcher is **unassigned**: no agent holds it (`project status watcher` → `unassigned`).
 
 - Messages from another agent arrive in a tag naming the sender: `<hc from="<addr> <project>-<role>">…</hc>` on the Herdr app, `<project from="<role>">…</project>` on classic Herdr. When both are present (a message that was queued for a blocked agent and delivered later by a `dlv-` courier terminal), the inner `<project from>` is the sender. No tag means a human.
 - A message for a role you host starts with `[to <role>] ` inside that tag. The first time one arrives for a role, read that role's **When hosted** section in `~/.claude/skills/start-project/<role>.md` (only that section) and follow it for every message to that role.
@@ -151,7 +153,11 @@ A role marked `adopted` in `project status` belongs to a session that ran `proje
 
 If promote refuses because the adopting session is still running, ask the user to exit it, then retry. An adopt made after the project started only records the role. Promote it the same way when the user asks.
 
-If the epic had no tasks, promote the researcher now (§ Promotion; an adopted one already is) and wait for its new-ticket report. The researcher holds the sliced plan, so it confirms the plan with the user in its own pane before it reports; its report means the user approved it. Don't ask again. Rebuild the DAG (Step 1) from the report and continue at Step 3a.
+### Staffed roles
+
+A role marked `staffed` in `project status` gets its own agent now, right after registering (and after any adopted roles). Nothing has built up for it yet, so its handoff holds only the assignment part of § Handoff contents: the epic and DAG for the librarian, the repo for the watcher (no PRs yet), the open questions for the researcher. Write `$(project dir)/<role>.handoff.md`, then send the § Promotion boot task with `project spawn` in place of `project promote`. A staffed watcher means workers don't watch their own CI.
+
+If the epic had no tasks, promote the researcher now (§ Promotion; an adopted or staffed one already is) and wait for its new-ticket report. The researcher holds the sliced plan, so it confirms the plan with the user in its own pane before it reports; its report means the user approved it. Don't ask again. Rebuild the DAG (Step 1) from the report and continue at Step 3a.
 
 ## Promotion
 

@@ -17,7 +17,7 @@ Three skills, global (`~/.claude/skills/`):
 
 ## Agent interaction model
 
-Every project starts small: the orchestrator hosts the librarian and researcher, the watcher is unassigned (workers watch their own CI), and workers are the only other agents. A role gets its own agent by promotion, when the project needs it (below). The diagram is the full split, with every role promoted.
+Every project starts small: the orchestrator hosts the librarian and researcher, the watcher is unassigned (workers watch their own CI), and workers are the only other agents. A role gets its own agent by promotion, when the project needs it (below). The user can skip that for a role they know the project will need: `project start --with <roles>` (or the Start dialog's checkboxes) marks it staffed, and the orchestrator spawns it right after registering instead of hosting it. The diagram is the full split, with every role promoted.
 
 ```
 Project Workspace (one workspace per project, all agents as tabs)

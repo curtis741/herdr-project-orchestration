@@ -14,7 +14,7 @@ Focused agents, each with its own context window:
 - **Researcher** — investigates domain questions so workers don't have to research independently. Accumulated context is the value.
 - **Watcher** — monitors CI on open PRs, reports failures back to workers.
 
-A project starts small: the orchestrator hosts the librarian and researcher itself, workers watch their own CI, and there are no other agents. When the project grows, the orchestrator proposes giving a role its own agent and you decide. Workers signal the same role names either way.
+A project starts small: the orchestrator hosts the librarian and researcher itself, workers watch their own CI, and there are no other agents. When the project grows, the orchestrator proposes giving a role its own agent and you decide. Workers signal the same role names either way. If you already know a big project will need one, start with it: `project start APP-1234 "User Auth Migration" --with librarian,watcher` (or tick the role in the app's Start dialog), and it gets its own agent at boot.
 
 ## How agents communicate
 

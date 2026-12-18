@@ -184,9 +184,11 @@ usage() {
 Usage: project <command> [args...]
 
 Commands:
-  start [<epic-key>] [workspace-label]
+  start [<epic-key>] [workspace-label] [--with ROLES]
                                    Create workspace, start orchestrator, run /start-project.
-                                   Empty key ("") = ticketless project (work-NNN); the label is its goal
+                                   Empty key ("") = ticketless project (work-NNN); the label is its goal.
+                                   --with librarian,researcher,watcher: those roles get their own agents
+                                   from the start (the orchestrator spawns them) instead of being hosted
   open <project-name> [--label TEXT] [--focus]
                                    Create a workspace + project state (test harnesses; prints the HERDR_PROJECT export)
   close                            Close the project's workspace (all tabs)
@@ -213,7 +215,7 @@ Commands:
                                    Send, wait, read and print the reply (blocking)
   read <role> [--lines N]          Read an agent's recent pane output (non-blocking)
   roster                           Print the current role → pane ID map
-  status [role]                    Agent states for all roles, or one word (working|idle|blocked|done|stopped|adopted|unassigned|unreachable) for a role
+  status [role]                    Agent states for all roles, or one word (working|idle|blocked|done|stopped|adopted|staffed|unassigned|unreachable) for a role
   info                             Print epic key and workspace ID (JSON)
   name                             Print the current project's key; exit 1 if there is none
   research <question>               Ask a research question (async, answer comes back via prompt)
@@ -405,13 +407,24 @@ is_unassigned() {
   local f="$1" role="$2" r
   [[ -n "$(read_pane "$f" "$role")" ]] && return 1
   [[ -n "$(jq -r --arg r "$role" '.agents[$r].adopted.at // empty' "$f")" ]] && return 1
+  is_staffed "$f" "$role" && return 1
   for r in "${KNOWN_ROLES[@]}"; do [[ "$r" == "$role" ]] && return 0; done
   return 1
+}
+
+# Staffed: `project start --with` asked for the role's own agent and it isn't spawned yet.
+is_staffed() {
+  [[ "$(jq -r --arg r "$2" '(.staff // []) | index($r) != null' "$1")" == "true" ]]
 }
 
 # Refuse (exit 1, nothing queued, no NEED) to message an unassigned role.
 refuse_unassigned() {
   local f="$1" role="$2" caller="$3" detail="$4"
+  if [[ -z "$(read_pane "$f" "$role")" ]] && is_staffed "$f" "$role"; then
+    echo "$role isn't spawned yet — the orchestrator spawns it at startup" >&2
+    log_signal "${caller:-unknown}" "$role" "UNASSIGNED" "$role staffed but not spawned yet — not sent. $detail"
+    exit 1
+  fi
   is_unassigned "$f" "$role" || return 0
   echo "$role has no agent — do it yourself" >&2
   log_signal "${caller:-unknown}" "$role" "UNASSIGNED" "$role has no agent — not sent. $detail"
@@ -420,14 +433,16 @@ refuse_unassigned() {
 
 # Make <host> (at <pane>) host every default role that has no live agent of its own.
 # Roles already hosted by <host> follow it to <pane>. Roles with their own live agent,
-# hosted by someone else, or adopted (waiting to be promoted) are left alone. History keys (session ids etc.) stay.
+# hosted by someone else, adopted (waiting to be promoted), or staffed (`project start
+# --with`, waiting to be spawned) are left alone. History keys (session ids etc.) stay.
 _host_defaults() {
   local f="$1" host="$2" pane="$3" r tmp
   for r in "${DEFAULT_HOSTED_ROLES[@]}"; do
     tmp="${f}.tmp.$$"
     jq --arg r "$r" --arg host "$host" --arg pane "$pane" \
       '(.agents[$r] // {}) as $e
-       | if ($e.adopted == null) and (($e == {}) or ($e.stopped == true) or (($e.hosted_by // "") == $host))
+       | if ((.staff // []) | index($r)) != null then .
+         elif ($e.adopted == null) and (($e == {}) or ($e.stopped == true) or (($e.hosted_by // "") == $host))
          then .agents[$r] = ($e | del(.stopped, .stopped_at, .predecessor_pane))
                             + {pane_id: $pane, hosted_by: $host, hosted_at: ($e.hosted_at // (now | todate))}
          else . end' "$f" > "$tmp" && mv "$tmp" "$f"
@@ -478,8 +493,28 @@ in_plugin_repo() {
 }
 
 cmd_start() {
-  local name="${1:-}"
-  local label="${2:-}"
+  local pos=() with="" r
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --with) with="${2?--with needs a value}"; shift 2 ;;
+      --with=*) with="${1#--with=}"; shift ;;
+      *) pos+=("$1"); shift ;;
+    esac
+  done
+  local name="${pos[0]:-}"
+  local label="${pos[1]:-}"
+  # Roles the user wants staffed from the start (each its own agent, never hosted).
+  local staff=()
+  for r in ${with//,/ }; do
+    case " ${HOSTABLE_ROLES[*]} " in
+      *" $r "*) staff+=("$r") ;;
+      *) echo "error: --with takes ${HOSTABLE_ROLES[*]} (got '$r')" >&2; exit 1 ;;
+    esac
+  done
+  if [[ ${#staff[@]} -gt 0 && "$(echo "$name" | tr '[:upper:]' '[:lower:]')" == demo-* ]]; then
+    echo "error: --with doesn't apply to DEMO- projects: the tour does its own staffing" >&2
+    exit 1
+  fi
   # No key: a ticketless project. Take the next free work-NNN.
   if [[ -z "$name" ]]; then
     name="$(next_work_key)"
@@ -548,6 +583,14 @@ cmd_start() {
     local tmp="${f}.tmp.$$"
     jq --argjson keep "$keep" --arg label "$label" '.agents = $keep + .agents | .label = $label' "$f" > "$tmp" && mv "$tmp" "$f"
     echo "kept adopted roles: $(jq -r 'keys | join(", ")' <<<"$keep")" >&2
+  fi
+  # Staffed roles: recorded before the orchestrator registers, so it never hosts them.
+  # An adopted role is promoted from its own session instead; leave it out.
+  if [[ ${#staff[@]} -gt 0 ]]; then
+    local tmp="${f}.tmp.$$"
+    jq --args '.staff = ([$ARGS.positional[] as $r | select(.agents[$r].adopted == null) | $r] | unique)' \
+      "${staff[@]}" < "$f" > "$tmp" && mv "$tmp" "$f"
+    echo "staffed from the start: $(jq -r '.staff | join(", ")' "$f")" >&2
   fi
 
   # Start the agent in the workspace's root pane and hand it the skill as its first task.
@@ -1062,6 +1105,7 @@ _print_unassigned() {
   local f="$1" r
   for r in "${KNOWN_ROLES[@]}"; do
     is_unassigned "$f" "$r" && printf "  %-12s %-10s %s\n" "$r" "-" "unassigned"
+    is_staffed "$f" "$r" && [[ -z "$(read_pane "$f" "$r")" ]] && printf "  %-12s %-10s %s\n" "$r" "-" "staffed"
   done
   return 0
 }
@@ -1099,6 +1143,9 @@ cmd_status() {
       echo "stopped"; return 0
     fi
     one_pane="$(read_pane "$f" "$one")"
+    if [[ -z "$one_pane" ]] && is_staffed "$f" "$one"; then
+      echo "staffed"; return 0
+    fi
     if is_unassigned "$f" "$one"; then
       echo "unassigned"; return 0
     fi
@@ -2607,6 +2654,7 @@ cmd_spawn() {
         else .agents[$role] = ((.agents[$role] // {}) | del(.stopped, .stopped_at, .predecessor_pane, .hosted_by, .hosted_at, .adopted))
                + {pane_id: $pane, tab_id: $tab, spawned_at: (now | todate),
                   spawn: {cwd: $cwd, label: $label, title: $title}} end)
+       | if .staff then .staff -= [$role] | if .staff == [] then del(.staff) else . end else . end
        | del(.paused_at)' \
       "$f" > "$tmp" && mv "$tmp" "$f"
     if [[ -n "$hosted_by" ]]; then
@@ -2691,8 +2739,8 @@ cmd_promote() {
   f="$(ensure_state)"
   host="$(read_host "$role" "$f")"
   adopted="$(jq -r --arg r "$role" '.agents[$r].adopted.at // empty' "$f")"
-  # Unassigned: nothing to hand off; promoting just assigns it (a plain spawn).
-  if [[ -z "$host" && -z "$adopted" ]] && is_unassigned "$f" "$role"; then
+  # Unassigned or staffed: nothing to hand off; promoting just assigns it (a plain spawn).
+  if [[ -z "$host" && -z "$adopted" ]] && { is_unassigned "$f" "$role" || is_staffed "$f" "$role"; }; then
     cmd_spawn "$@"
     return
   fi

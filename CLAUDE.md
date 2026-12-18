@@ -6,6 +6,8 @@ Multi-agent project orchestration, packaged as a Herdr plugin. Works with any tr
 
 Minimize context collapse by maximizing token quality with minimal extra token consumption. Every design choice — signal routing, role boundaries, durable artifacts, distill/restart — is evaluated against this. If a change doesn't improve token quality or reduce token waste, it probably doesn't belong.
 
+Many feature requests here are brainstorming. Before designing one, give an honest verdict: worth building or not, and why, weighed against this principle. "Not worth it" or "marginal" is a useful answer; don't default to enthusiasm.
+
 ## Repo layout
 
 ```
