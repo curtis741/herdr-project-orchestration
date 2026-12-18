@@ -109,11 +109,12 @@ export default class ProjectOrchestration extends View {
     if (props()?.view === "spinoff") return this.initSpinoff(cx);
     this.files = {};
     this.loading = new Set();
-    this.confirm = null; // project awaiting "dump?" confirmation
-    this.busy = new Set(); // projects with a dump running
-    this.menuFor = null; // "<project>\u0000<role>" whose right-click menu is open
-    this.recycleConfirm = null; // same key, awaiting "recycle?" confirmation
-    this.recycling = new Set(); // same keys, recycle running
+    this.confirm = null; // { p, what: "dump" | "finish" }: a project action awaiting confirmation
+    this.busy = new Map(); // project -> "dumping…" / "finishing…" / "asking…" while that runs
+    this.projMenu = null; // project whose ☰ menu is open
+    this.menuFor = null; // "<project>\u0000<role>" whose row menu (☰ or right-click) is open
+    this.rowConfirm = null; // { key, what: "recycle" | "close" }: a row action awaiting confirmation
+    this.rowBusy = new Map(); // same keys -> "recycling…" / "closing…" while that runs
     this.names = []; // every project that has a state file (for the Paused section)
     this.collapsed = this.loadCollapsed(); // per viewer: localStorage, survives restarts
     this.setupErr = null; // set when the share clone is missing or setup failed: {msg, cmd}
@@ -194,39 +195,52 @@ export default class ProjectOrchestration extends View {
     for (const p of Object.keys(this.files)) { this.loading.delete(p); this.load(p, cx); }
   }
 
-  dump(project, cx) {
-    this.confirm = null;
-    this.busy.add(project);
+  // Run `project --project <p> <args>` with a busy label, then toast the outcome.
+  // `what` names it in the toast ("dump", "recycle sierra"); opts.cwd for commands that need a checkout.
+  runProject(project, args, what, busyLabel, setBusy, clearBusy, cx, opts = {}) {
+    setBusy(busyLabel);
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const r = await exec("env", ["PROJECT_BACKEND=hc", PROJECT_BIN(), "--project", project, "dump"], { timeout: 600000 });
-        notify({ title: `${project}: dump ${r.code === 0 ? "done" : "incomplete"}`,
+        const r = await exec("env", ["PROJECT_BACKEND=hc", PROJECT_BIN(), "--project", project, ...args],
+          { timeout: 600000, ...(opts.cwd ? { cwd: opts.cwd } : {}) });
+        notify({ title: `${project}: ${what} ${r.code === 0 ? "done" : "incomplete"}`,
           body: tail(r.code === 0 ? r.stdout : r.stderr || r.stdout), level: r.code === 0 ? "success" : "warning" });
       } catch (e) {
-        notify({ title: `${project}: dump failed`, body: String(e.message ?? e), level: "error" });
+        notify({ title: `${project}: ${what} failed`, body: String(e.message ?? e), level: "error" });
       }
-      this.busy.delete(project);
+      clearBusy();
       cx.notify();
     });
   }
 
-  recycle(project, role, cx) {
+  projectAction(project, what, cx) {
+    this.confirm = null;
+    const set = (l) => this.busy.set(project, l), clear = () => this.busy.delete(project);
+    if (what === "dump") this.runProject(project, ["dump"], "dump", "dumping…", set, clear, cx);
+    // Finish from the panel skips Step 7. It runs from the orchestrator's folder, so cleanup finds the repo.
+    if (what === "finish") this.runProject(project, ["finish"], "finish", "finishing…", set, clear, cx, { cwd: this.repoOf(project) });
+    // Wrap up: the orchestrator runs Step 7 (librarian summary, what finishing removes, your OK, finish).
+    if (what === "wrapup") this.runProject(project, ["prompt", "orchestrator",
+      "The user asked to wrap up this project from the Projects panel. Run Step 7 (Completion) now. If tickets or PRs are still open, list them and ask before finishing."],
+      "wrap-up request", "asking…", set, clear, cx);
+  }
+
+  // Promote a hosted librarian/researcher, or assign the unassigned watcher. The orchestrator writes the
+  // handoff (only it knows what it holds as that role), so this asks it, saying the user already agreed.
+  promote(project, role, cx) {
+    const set = (l) => this.busy.set(project, l), clear = () => this.busy.delete(project);
+    this.runProject(project, ["prompt", "orchestrator",
+      `The user asked from the Projects panel to give the ${role} its own agent. That is their yes: skip the promotion question and do § Promotion steps 1-3 for the ${role} now.`],
+      `promote ${role} request`, "asking…", set, clear, cx);
+  }
+
+  rowAction(project, role, what, cx) {
     const key = `${project}\u0000${role}`;
-    this.recycleConfirm = null;
-    this.recycling.add(key);
-    cx.notify();
-    cx.spawn(async (cx) => {
-      try {
-        const r = await exec("env", ["PROJECT_BACKEND=hc", PROJECT_BIN(), "--project", project, "recycle", role], { timeout: 600000 });
-        notify({ title: `${project}: recycle ${role} ${r.code === 0 ? "done" : "incomplete"}`,
-          body: tail(r.code === 0 ? r.stdout : r.stderr || r.stdout), level: r.code === 0 ? "success" : "warning" });
-      } catch (e) {
-        notify({ title: `${project}: recycle ${role} failed`, body: String(e.message ?? e), level: "error" });
-      }
-      this.recycling.delete(key);
-      cx.notify();
-    });
+    this.rowConfirm = null;
+    const set = (l) => this.rowBusy.set(key, l), clear = () => this.rowBusy.delete(key);
+    if (what === "recycle") this.runProject(project, ["recycle", role], `recycle ${role}`, "recycling…", set, clear, cx);
+    if (what === "close") this.runProject(project, ["stop", role, "--close"], `close ${role}`, "closing…", set, clear, cx);
   }
 
   // The folder a spinoff defaults to: where the project's orchestrator was spawned.
@@ -415,15 +429,26 @@ export default class ProjectOrchestration extends View {
     const mini = (id, text, fg, action) => div().id(id).px(6).py(2).rounded(5).text_size(11).text_color(fg)
       .cursor_pointer().hover((s) => s.bg(t.hover)).on_click(action).child(text);
 
+    // A ☰ menu: Popover opened by a left click on its trigger, or `button` (right) on a whole row.
+    const item = (id, text, hint, action) => v_flex().id(id).px(10).py(5).rounded(5).cursor_pointer()
+      .hover((s) => s.bg(t.hover)).on_click(action)
+      .child(div().text_size(12).text_color(t.foreground).child(text))
+      .child(div().text_size(10.5).text_color(t.dim).child(hint));
+    const menuBox = () => v_flex().p(4).min_w(220).rounded(8).border_1().border_color(t.input).bg(t.popover);
+    const burger = (id, action) => div().id(id).flex_none().px(5).py(1).rounded(5).text_size(12).text_color(t.dim)
+      .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(action).child("☰");
+    const rowWhat = { recycle: "recycle?", close: "close?" };
+
     const row = (p, r) => {
       const key = `${p}\u0000${r.role}`;
-      const recycling = this.recycling.has(key);
-      const confirming = this.recycleConfirm === key;
+      const busy = this.rowBusy.get(key);
+      const confirming = this.rowConfirm?.key === key ? this.rowConfirm.what : null;
       const dot = div().w(8).h(8).rounded(4).flex_none().bg(color[r.status] ?? t.dim);
       const on = Boolean(r.terminal) && focusedSet.has(r.terminal);
       // Main label: the agent's purpose, else its ticket, else the role.
       // The role name goes in the dim slot unless it is already the main label.
       const main = r.purpose || r.ticket || r.role;
+      const menuable = Boolean(r.terminal) && !busy && !confirming;
       const el = h_flex().id(`po-${p}-${r.role}-${r.terminal ?? "x"}`).w_full().gap(8).items_center().px(12).py(4)
         .when(on, (e) => e.bg(t.selected))
         .when(Boolean(r.terminal),(e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => focusTerminal(r.terminal)))
@@ -431,30 +456,53 @@ export default class ProjectOrchestration extends View {
         .child(div().flex_1().truncate().text_size(12.5).text_color(r.terminal ? t.foreground : t.muted).child(main))
         .when(main !== r.role, (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(r.role)))
         .child(div().w(62).flex_none().text_size(11).text_color(color[r.status] ?? t.dim).child(r.status))
-        .when(recycling, (e) => e.child(div().text_size(11).text_color(t.dim).child("recycling…")))
-        .when(confirming, (e) => e
-          .child(div().text_size(11).text_color(t.blocked).child("recycle?"))
-          .child(mini(`po-rc-yes-${p}-${r.role}`, "Yes", t.blocked, (_e, cx) => { cx.stop_propagation(); this.recycle(p, r.role, cx); }))
-          .child(mini(`po-rc-no-${p}-${r.role}`, "No", t.muted, (_e, cx) => { cx.stop_propagation(); this.recycleConfirm = null; cx.notify(); })));
-      if (!r.terminal || recycling) return el;
-      // Right-click menu. Recycle = the agent distills to a file, then restarts fresh from it.
-      const item = (id, text, hint, action) => v_flex().id(id).px(10).py(5).rounded(5).cursor_pointer()
-        .hover((s) => s.bg(t.hover)).on_click(action)
-        .child(div().text_size(12).text_color(t.foreground).child(text))
-        .child(div().text_size(10.5).text_color(t.dim).child(hint));
+        .when(Boolean(busy), (e) => e.child(div().text_size(11).text_color(t.dim).child(busy)))
+        .when(Boolean(confirming), (e) => e
+          .child(div().text_size(11).text_color(t.blocked).child(rowWhat[confirming]))
+          .child(mini(`po-rc-yes-${p}-${r.role}`, "Yes", t.blocked, (_e, cx) => { cx.stop_propagation(); this.rowAction(p, r.role, confirming, cx); }))
+          .child(mini(`po-rc-no-${p}-${r.role}`, "No", t.muted, (_e, cx) => { cx.stop_propagation(); this.rowConfirm = null; cx.notify(); })))
+        .when(menuable, (e) => e.child(burger(`po-burger-${p}-${r.role}`, (_e, cx) => {
+          cx.stop_propagation(); this.menuFor = this.menuFor === key ? null : key; cx.notify();
+        })));
+      if (!menuable) return el;
+      const ask = (what) => (_e, cx) => { this.menuFor = null; this.rowConfirm = { key, what }; cx.notify(); };
+      // Recycle = the agent distills to a file, then restarts fresh from it. Close = stop it and close its tab;
+      // not for the orchestrator (that ends the project's coordinator: use Finish or Dump).
       return Popover.new(`po-menu-${p}-${r.role}`).mouse_button("right").w_full()
         .open(this.menuFor === key)
         .on_open_change((open, cx) => { this.menuFor = open ? key : null; cx.notify(); })
         .trigger(el)
-        .content(v_flex().p(4).min_w(200).rounded(8).border_1().border_color(t.input).bg(t.popover)
-          .child(item(`po-menu-rc-${p}-${r.role}`, "Recycle", "Distill, then restart with fresh context", (_e, cx) => {
-            this.menuFor = null; this.recycleConfirm = key; cx.notify();
-          })));
+        .content(menuBox()
+          .child(item(`po-menu-rc-${p}-${r.role}`, "Recycle", "Distill, then restart with fresh context", ask("recycle")))
+          .when(r.role !== "orchestrator", (m) => m.child(
+            item(`po-menu-cl-${p}-${r.role}`, "Close", "Stop this agent and close its tab", ask("close")))));
     };
 
+    const projWhat = { dump: "stop all agents?", finish: "end the project?" };
     const section = ([p, entry]) => {
-      const confirming = this.confirm === p;
+      const confirming = this.confirm?.p === p ? this.confirm.what : null;
+      const busy = this.busy.get(p);
       const open = !this.isCollapsed(p);
+      const pick = (fn) => (_e, cx) => { this.projMenu = null; fn(cx); cx.notify(); };
+      // Roles without an agent of their own: hosted (librarian, researcher) or, for the watcher, unassigned.
+      const st = this.files[p];
+      const ag = st?.agents ?? {};
+      const staffed = st?.staff ?? [];
+      const promotable = ["librarian", "researcher", "watcher"].filter((r) => !staffed.includes(r) && !ag[r]?.adopted &&
+        (r === "watcher" ? !ag[r] || ag[r].stopped : Boolean(ag[r]?.hosted_by)));
+      const menu = Popover.new(`po-pmenu-${p}`)
+        .open(this.projMenu === p)
+        .on_open_change((o, cx) => { this.projMenu = o ? p : null; cx.notify(); })
+        .trigger(burger(`po-pburger-${p}`, () => {}))
+        .content(menuBox()
+          .child(item(`po-pm-spin-${p}`, "Spinoff", "A worker for a side task, inside this project", pick(() =>
+            openOverlay({ mod: MOD, props: { view: "spinoff", project: p, folder: this.repoOf(p) }, kind: "dialog", width: 460, height: 470 }))))
+          .children(promotable.map((r) => item(`po-pm-pro-${p}-${r}`, `Promote ${r}`,
+            r === "watcher" ? "Its own agent watches CI; workers stop watching their own"
+                            : "Its own agent, seeded from what the orchestrator knows as it",
+            pick((cx) => this.promote(p, r, cx)))))
+          .child(item(`po-pm-dump-${p}`, "Dump", "Pause: stop all agents, resume later", pick(() => { this.confirm = { p, what: "dump" }; })))
+          .child(item(`po-pm-fin-${p}`, "Finish", "End: stop agents, clean worktrees, close the space", pick(() => { this.confirm = { p, what: "finish" }; }))));
       return v_flex().id(`po-proj-${p}`).pb(8)
         .child(h_flex().items_center().px(12).py(6).gap(4)
           .child(div().id(`po-tog-${p}`).w(14).text_size(11).text_color(t.dim).cursor_pointer()
@@ -462,15 +510,18 @@ export default class ProjectOrchestration extends View {
           .child(div().id(`po-name-${p}`).flex_1().truncate().text_size(12).font_semibold().text_color(t.foreground)
             .when(Boolean(entry.workspace), (e) => e.cursor_pointer().on_click(() => run("space.select", { id: entry.workspace })))
             .child(`${p} (${entry.rows.length})`))
-          .child(mini(`po-spin-${p}`, "Spinoff", t.muted, () =>
-            openOverlay({ mod: MOD, props: { view: "spinoff", project: p, folder: this.repoOf(p) }, kind: "dialog", width: 460, height: 470 })))
-          .when(this.busy.has(p), (e) => e.child(div().text_size(11).text_color(t.dim).child("dumping…")))
-          .when(!this.busy.has(p) && !confirming, (e) =>
-            e.child(mini(`po-dump-${p}`, "Dump", t.muted, () => { this.confirm = p; cx.notify(); })))
-          .when(confirming, (e) => e
-            .child(div().text_size(11).text_color(t.blocked).child("stop all agents?"))
-            .child(mini(`po-dump-yes-${p}`, "Yes", t.blocked, (_e, cx) => this.dump(p, cx)))
-            .child(mini(`po-dump-no-${p}`, "No", t.muted, () => { this.confirm = null; cx.notify(); }))))
+          .when(Boolean(busy), (e) => e.child(div().text_size(11).text_color(t.dim).child(busy)))
+          .when(!busy && confirming === "dump", (e) => e
+            .child(div().text_size(11).text_color(t.blocked).child(projWhat.dump))
+            .child(mini(`po-dump-yes-${p}`, "Yes", t.blocked, (_e, cx) => this.projectAction(p, "dump", cx)))
+            .child(mini(`po-dump-no-${p}`, "No", t.muted, () => { this.confirm = null; cx.notify(); })))
+          // Finish: wrapping up through the orchestrator (Step 7: librarian summary, your OK) is the safe default.
+          .when(!busy && confirming === "finish", (e) => e
+            .child(div().text_size(11).text_color(t.blocked).child(projWhat.finish))
+            .child(mini(`po-fin-wrap-${p}`, "Wrap up", t.accent, (_e, cx) => this.projectAction(p, "wrapup", cx)))
+            .child(mini(`po-fin-now-${p}`, "Now", t.blocked, (_e, cx) => this.projectAction(p, "finish", cx)))
+            .child(mini(`po-fin-no-${p}`, "No", t.muted, () => { this.confirm = null; cx.notify(); })))
+          .when(!busy && !confirming, (e) => e.child(menu)))
         .when(open, (e) => e.children(entry.rows.map((r) => row(p, r))))
         .when(open && entry.done.length > 0, (e) => {
           const dk = DONE + p;

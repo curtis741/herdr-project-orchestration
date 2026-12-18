@@ -168,7 +168,7 @@ A role gets its own agent only when you propose it and the user agrees (the no-t
 - CI churn fills your context → watcher
 - A research question you can't answer cheaply → researcher
 
-Ask with `AskUserQuestion`: one role, the trigger in one line, options **Promote the <role>** · **Not yet** · **What changes?** (answer: it gets its own agent seeded from what I know as that role; senders keep using the same role name; I drop its context; it isn't moved back). Don't promote on your own.
+Ask with `AskUserQuestion`: one role, the trigger in one line, options **Promote the <role>** · **Not yet** · **What changes?** (answer: it gets its own agent seeded from what I know as that role; senders keep using the same role name; I drop its context; it isn't moved back). Don't promote on your own. If the user asks for a role's own agent directly (a message, or Promote in the app's Projects panel), that is the yes: skip the question.
 
 On yes:
 
@@ -447,6 +447,8 @@ This applies to workers and testers. A promoted librarian or researcher stays up
 ## Step 7: Completion
 
 When the librarian sends `PROJECT_COMPLETE` (all tickets done, all PRs merged):
+
+The user can also ask you to wrap up (a message, or Finish → Wrap up in the app's Projects panel). Then run these steps now. If tickets or PRs are still open, list them in step 2 and ask before finishing.
 
 1. Get a final summary from the librarian (if you host it, write it from what you hold):
    ```bash
