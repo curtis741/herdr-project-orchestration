@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.0
+
+- **Project label.** `project label "<name>"` sets a project's human name: the space name and the Projects panel heading, with the key dimmed beside it. The key stays the project's ID (state file, project dir, commands). Orchestrators: if `project info` shows a label that is just the key, set a 2–4 word title-case name from the epic summary. Leave a label the user gave alone.
+
 ## 0.18.0
 
 - **Projects panel ☰ menus.** Each project's ☰ has Spinoff, Promote <role>, Dump and Finish (Wrap up through the orchestrator, or Now); each agent row's ☰ has Recycle and Close. Nothing changes for running agents.
