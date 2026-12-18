@@ -134,6 +134,7 @@ Everything an agent needs from the terminal layer goes through these subcommands
 - `project status [<role>]` — one word per role: working/idle/blocked/done/stopped/unreachable (no argument: whole roster)
 - `project stop <role> [--close]` — mark an agent stopped, optionally closing its tab
 - `project rename <role> "<label>"` — relabel a role's tab
+- `project label ["<text>"]` — print or set the project's human name (state `label`, the space name, the panel heading); the key stays the ID
 - `project retire <role>` — a successor shuts down its predecessor (see distill)
 - `project session <role>` — print session ID (for `--resume` or `SendMessage`)
 

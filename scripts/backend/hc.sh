@@ -460,6 +460,10 @@ be_tab_rename() {
   herdr-app do tab.rename --id "$1" --name "$2" >/dev/null
 }
 
+be_workspace_rename() {
+  herdr-app do space.rename --id "$1" --name "$2" >/dev/null
+}
+
 # --- identity ----------------------------------------------------------------
 
 # Own handle: the terminal's name if it has one (what be_spawn stores), else its id.

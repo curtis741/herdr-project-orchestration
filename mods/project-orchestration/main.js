@@ -58,6 +58,14 @@ function purposeOf(role, a) {
   return (m ? m[1] : n).trim();
 }
 
+// A project's human name (`project label`), for the heading; the key goes in the dim slot.
+// Empty when there is none or it is just the key. A trailing "(KEY)" (the older label style) is dropped.
+function labelOf(p, st) {
+  const esc = p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const l = (st?.label || "").replace(new RegExp(`\\s*[(\\[]\\s*${esc}\\s*[)\\]]\\s*$`, "i"), "").trim();
+  return l && l.toLowerCase() !== p.toLowerCase() ? l : "";
+}
+
 // project -> { workspace, rows: [{role, terminal, name, status, ticket}] }, from live terminals,
 // topped up with state-file roles that have no live terminal (stopped, or gone). Hosted roles
 // (hosted_by, or a stopped one still on its host's terminal) get no row until promoted.
@@ -518,7 +526,8 @@ export default class ProjectOrchestration extends View {
             .on_click((_e, cx) => this.toggle(p, cx)).child(open ? "▾" : "▸"))
           .child(div().id(`po-name-${p}`).flex_1().truncate().text_size(12).font_semibold().text_color(t.foreground)
             .when(Boolean(entry.workspace), (e) => e.cursor_pointer().on_click(() => run("space.select", { id: entry.workspace })))
-            .child(`${p} (${entry.rows.length})`))
+            .child(`${labelOf(p, st) || p} (${entry.rows.length})`))
+          .when(Boolean(labelOf(p, st)), (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(p)))
           .when(Boolean(busy), (e) => e.child(div().text_size(11).text_color(t.dim).child(busy)))
           .when(!busy && confirming === "dump", (e) => e
             .child(div().text_size(11).text_color(t.blocked).child(projWhat.dump))
@@ -557,9 +566,11 @@ export default class ProjectOrchestration extends View {
           .child(div().flex_1().text_size(12).font_semibold().text_color(t.dim).child(`Paused (${pausedList.length})`)))
         .when(open, (e) => e.children(pausedList.map((n) => {
           const ws = this.files[n]?.workspace_id;
-          return div().id(`po-paused-${n}`).px(12).py(4).pl(26).truncate().text_size(12).text_color(t.dim)
+          const lbl = labelOf(n, this.files[n]);
+          return h_flex().id(`po-paused-${n}`).gap(8).items_center().px(12).py(4).pl(26).text_size(12).text_color(t.dim)
             .when(Boolean(ws), (x) => x.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => run("space.select", { id: ws })))
-            .child(`${n} (${Object.values(this.files[n].agents ?? {}).filter((a) => !a.hosted_by).length})`);
+            .child(div().flex_1().truncate().child(`${lbl || n} (${Object.values(this.files[n].agents ?? {}).filter((a) => !a.hosted_by).length})`))
+            .when(Boolean(lbl), (x) => x.child(div().flex_none().text_size(11).child(n)));
         })));
     };
 

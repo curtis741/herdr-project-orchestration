@@ -102,10 +102,12 @@ project register orchestrator
 **If it exits non-zero**, create everything from scratch:
 
 ```bash
-eval "$(project start <project-name> "<epic human name> (APP-XXXX)")"
+eval "$(project start <project-name> "<short name>")"
 ```
 
-The project name should be the lowercase project key (e.g. `app-1234`). The workspace label should be the project's human-readable name — e.g. `"User Auth Migration (APP-1234)"`, not just the ticket key or a role name. The user sees this in their workspace list and needs to know which project it belongs to. Ticketless with no key: `project start "" "<goal>"`, which picks the next `work-NNN` and prints it.
+The project name should be the lowercase project key (e.g. `app-1234`). Ticketless with no key: `project start "" "<goal>"`, which picks the next `work-NNN` and prints it.
+
+**Name the project.** The label is the project's human name: the space name and the Projects panel heading, shown next to the key. It's 2–4 words in title case from the epic summary, e.g. `Invoice Export Retries` for "Invoice CSV export: retry failed batches with backoff, keep rows in order". Leave the key out of it, since the panel already shows the key. If `project info` shows a `label` that is just the key, set one: `project label "<short name>"`. A label the user gave is theirs: leave it alone. This includes a ticketless project's goal. The key stays the project's ID everywhere else (the state file, the project dir, every command).
 
 Every agent started with `project spawn` below resolves the same project state file automatically.
 

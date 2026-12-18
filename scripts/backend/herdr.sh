@@ -44,6 +44,7 @@
 #   be_tab_of <pane>                               tab id containing the pane (empty if gone)
 #   be_tab_close <tab>
 #   be_tab_rename <tab> <label>
+#   be_workspace_rename <workspace> <label>
 
 be_available() {
   command -v herdr &>/dev/null
@@ -297,6 +298,10 @@ be_tab_close() {
 
 be_tab_rename() {
   herdr tab rename "$1" "$2" >/dev/null
+}
+
+be_workspace_rename() {
+  herdr workspace rename "$1" "$2" >/dev/null
 }
 
 # Background-safe: compare the installed plugin SHA with the remote HEAD and, if

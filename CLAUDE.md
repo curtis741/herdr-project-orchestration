@@ -15,9 +15,17 @@ bin/project                # Dev mode entry point (symlink to scripts/project.sh
 herdr-plugin.toml          # Herdr plugin manifest (actions + build hook + version)
 GUIDE.md                   # New user guide (symlinked to ~/.claude/skills/PROJECT_GUIDE.md)
 CHANGELOG.md               # User-facing changes per version (fed to running orchestrators on upgrade)
+RECIPE.md                  # Install instructions for agents adding the mod to the Herdr app
+mods/project-orchestration/
+  main.js                   # Projects panel (Herdr app mod): roster, headings, menus; re-reads state files every 10s
+  gpui-kit.d.ts             # Types for the app's UI API that main.js uses
+  mod-setup.sh              # Mod install/upgrade: moves the share clone to the newest tag, runs setup.sh
 scripts/
   project.sh               # The project CLI (symlinked to ~/.local/bin/project)
-  setup.sh                  # Build hook: creates symlinks for CLI + skills, installs context guard hooks
+  backend/                  # hc.sh (Herdr app) and herdr.sh (classic): the same be_* functions, listed at
+                            # the top of herdr.sh; a new one goes in both. queue.sh: delivery to blocked agents
+  plugin-setup.sh           # Plugin build hook: brings the share clone forward, then runs setup.sh
+  setup.sh                  # Creates symlinks for CLI + skills, installs context guard hooks
   release.sh                # Cut a release: version, CHANGELOG, commit, tag, push
   context-guard.sh          # Global Claude Code hook: nudges project agents to DISTILL before compaction
 skills/
@@ -36,6 +44,8 @@ docs/
   roadmap.md                # What's next, short/medium term, ideas
   dogfood.md                # Dogfood mode: ticketless + wave merges, this repo only
 ```
+
+Keep this map current: when you add a top-level dir or a file with its own role, add a line here. Locations belong here, not in notes elsewhere. A subdirectory gets its own CLAUDE.md only when it has rules that span its files and that reading one file won't show, such as an invariant between files or how to test or reload what's there. Don't write one to record where things are or what a grep finds in one call.
 
 ## Running a project
 

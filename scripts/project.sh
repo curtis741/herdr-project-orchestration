@@ -200,6 +200,8 @@ Commands:
   promote <role> [spawn options] (--task-file PATH | --resume)
                                    Give a hosted or adopted role its own agent; the host is never stopped
   rename <role> <label>            Rename a role's tab
+  label ["<text>"]                 Print, or set, the project's human name (space name, panel heading);
+                                   the key, state file and project dir keep the key
   register <role>                   Register this agent (records pane + session; sends no signal)
   adopt <epic-key> <role> [label] [--session ID]
                                    Make this plain session <role> in a project (new or running);
@@ -579,11 +581,10 @@ cmd_start() {
   # Initialize the project with the workspace ID (adopted roles are merged back below)
   [[ "$keep" == "{}" ]] || rm -f "$f"
   eval "$(cmd_init "$name" "$ws_id")"
-  if [[ "$keep" != "{}" ]]; then
-    local tmp="${f}.tmp.$$"
-    jq --argjson keep "$keep" --arg label "$label" '.agents = $keep + .agents | .label = $label' "$f" > "$tmp" && mv "$tmp" "$f"
-    echo "kept adopted roles: $(jq -r 'keys | join(", ")' <<<"$keep")" >&2
-  fi
+  # The label is the project's human name (the space name, and the Projects panel heading).
+  local tmp="${f}.tmp.$$"
+  jq --argjson keep "$keep" --arg label "$label" '.agents = $keep + .agents | .label = $label' "$f" > "$tmp" && mv "$tmp" "$f"
+  [[ "$keep" == "{}" ]] || echo "kept adopted roles: $(jq -r 'keys | join(", ")' <<<"$keep")" >&2
   # Staffed roles: recorded before the orchestrator registers, so it never hosts them.
   # An adopted role is promoted from its own session instead; leave it out.
   if [[ ${#staff[@]} -gt 0 ]]; then
@@ -1205,7 +1206,25 @@ cmd_status() {
 cmd_info() {
   local f
   f="$(ensure_state)"
-  jq '{project, workspace_id, agent_count: (.agents | length)} + (if .dev then {dev} else {} end)' "$f"
+  jq '{project, label: (.label // .project), workspace_id, agent_count: (.agents | length)} + (if .dev then {dev} else {} end)' "$f"
+}
+
+# The project's human name: the space name and the Projects panel heading. The key
+# (project name, state file, project dir) never changes. No argument: print it.
+cmd_label() {
+  local text="${1:-}" f ws tmp
+  f="$(ensure_state)"
+  if [[ -z "$text" ]]; then
+    jq -r '.label // .project' "$f"
+    return
+  fi
+  tmp="${f}.tmp.$$"
+  jq --arg l "$text" '.label = $l' "$f" > "$tmp" && mv "$tmp" "$f"
+  ws="$(read_field "$f" workspace_id)"
+  if [[ -n "$ws" ]] && ! be_workspace_rename "$ws" "$text"; then
+    echo "warning: label saved, but the space could not be renamed" >&2
+  fi
+  echo "label: $text"
 }
 
 # The current project's key (backend-neutral; skills use this instead of reading env vars).
@@ -3047,6 +3066,7 @@ case "$cmd" in
   open)        cmd_open "$@" ;;
   close)       cmd_close ;;
   rename)      cmd_rename "$@" ;;
+  label)       cmd_label "$@" ;;
   next-worker) cmd_next_worker ;;
   assign)      cmd_assign "$@" ;;
   prompt)     cmd_prompt "$@" ;;
