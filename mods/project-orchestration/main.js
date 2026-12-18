@@ -3,7 +3,7 @@
 // a Start dialog, Dump / Spinoff buttons per project, a right-click menu per agent (Recycle), and install/upgrade of the CLI + skills (mod-setup.sh → the share clone). All actions go through the `project` CLI; nothing here
 // re-implements it. One mod, three views: the panel, and (props.view === "start" | "spinoff") the dialogs.
 
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Popover, Checkbox } from "gpui-base";
 import * as fs from "fs/promises";
 import { exec, home, appHome, checking, terminals, agents, run, theme, props, notify,
@@ -443,7 +443,16 @@ export default class ProjectOrchestration extends View {
       const key = `${p}\u0000${r.role}`;
       const busy = this.rowBusy.get(key);
       const confirming = this.rowConfirm?.key === key ? this.rowConfirm.what : null;
-      const dot = div().w(8).h(8).rounded(4).flex_none().bg(color[r.status] ?? t.dim);
+      // Status as the agents pane draws it: a spinner (working), "!" (blocked), a filled dot (done),
+      // a ring (idle). The word is the tooltip.
+      const mark = r.status === "working"
+        ? svg(`mods/${MOD}/spinner.svg`).size(12).mx(1).flex_none().text_color(t.working).spin(900)
+        : r.status === "blocked"
+        ? div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked)
+            .flex().items_center().justify_center().child("!")
+        : r.status === "idle"
+        ? div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim)
+        : div().size(7).mx(3).flex_none().rounded(4).bg(color[r.status] ?? t.dim);
       const on = Boolean(r.terminal) && focusedSet.has(r.terminal);
       // Main label: the agent's purpose, else its ticket, else the role.
       // The role name goes in the dim slot unless it is already the main label.
@@ -452,10 +461,9 @@ export default class ProjectOrchestration extends View {
       const el = h_flex().id(`po-${p}-${r.role}-${r.terminal ?? "x"}`).w_full().gap(8).items_center().px(12).py(4)
         .when(on, (e) => e.bg(t.selected))
         .when(Boolean(r.terminal),(e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => focusTerminal(r.terminal)))
-        .child(r.status === "working" ? dot.loop("opacity", { from: 0.35, to: 1, period: 1200 }) : dot)
         .child(div().flex_1().truncate().text_size(12.5).text_color(r.terminal ? t.foreground : t.muted).child(main))
         .when(main !== r.role, (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(r.role)))
-        .child(div().flex_none().text_size(11).text_color(color[r.status] ?? t.dim).child(r.status))
+        .child(div().id(`po-st-${p}-${r.role}`).flex_none().tooltip(r.status).child(mark))
         .when(Boolean(busy), (e) => e.child(div().text_size(11).text_color(t.dim).child(busy)))
         .when(Boolean(confirming), (e) => e
           .child(div().text_size(11).text_color(t.blocked).child(rowWhat[confirming]))
