@@ -63,12 +63,15 @@ function purposeOf(role, a) {
 // (hosted_by, or a stopped one still on its host's terminal) get no row until promoted.
 function roster(files) {
   const out = new Map();
+  // Status from agents(): there "done" (finished, not looked at) turns "idle" once you look.
+  // terminals() keeps the raw word, so a finished agent would stay "done" for good.
+  const seen = new Map(agents().map((a) => [a.address, a.status]));
   for (const t of terminals()) {
     const L = t.labels ?? {};
     if (!L.project || !L.role || L.role === "deliver") continue; // deliver = queue deliverer, not an agent
     if (t.state && t.state !== "live") continue;
     if (!out.has(L.project)) out.set(L.project, { rows: [] });
-    out.get(L.project).rows.push({ role: L.role, terminal: t.address, status: stateOf(t.status) });
+    out.get(L.project).rows.push({ role: L.role, terminal: t.address, status: stateOf(seen.get(t.address) ?? t.status) });
   }
   for (const [p, entry] of out) {
     const st = files[p];
@@ -443,13 +446,11 @@ export default class ProjectOrchestration extends View {
       const key = `${p}\u0000${r.role}`;
       const busy = this.rowBusy.get(key);
       const confirming = this.rowConfirm?.key === key ? this.rowConfirm.what : null;
-      // Status as the agents pane draws it: a spinner (working), "!" (blocked), a filled dot (done),
-      // a ring (idle). The word is the tooltip.
+      // Status mark: a spinner (working); filled dots for what wants you, red (blocked: waiting on you)
+      // and blue (done: finished, not looked at yet); a ring (idle: looked at, nothing to do).
+      // The app turns done into idle once you look. The word is the tooltip.
       const mark = r.status === "working"
         ? svg(`mods/${MOD}/spinner.svg`).size(12).mx(1).flex_none().text_color(t.working).spin(900)
-        : r.status === "blocked"
-        ? div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked)
-            .flex().items_center().justify_center().child("!")
         : r.status === "idle"
         ? div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim)
         : div().size(7).mx(3).flex_none().rounded(4).bg(color[r.status] ?? t.dim);
