@@ -13,8 +13,11 @@ set -euo pipefail
 # "## X.Y.Z" + the body at the top of CHANGELOG.md, commits "Release X.Y.Z: <summary>",
 # tags vX.Y.Z and pushes main with the tag. The tag is what ships: installs move to the
 # newest v* tag. Refuses unless on main, clean, and level with origin/main.
+#
+# A patch may have an empty entry (`scripts/release.sh patch </dev/null`): nothing is added to
+# CHANGELOG.md, so installs update without a message to running orchestrators.
 
-usage() { sed -n '4,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '4,17p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
 bump=minor; dry=false
 for a in "$@"; do
@@ -30,10 +33,16 @@ cd "$root"
 toml=herdr-plugin.toml
 
 body="$(cat)"
-[[ -n "${body//[[:space:]]/}" ]] || { echo "error: empty changelog entry on stdin" >&2; exit 1; }
-# Summary: bold lead of the first bullet, without its trailing period.
-summary="$(printf '%s\n' "$body" | grep -m1 -o '^- \*\*[^*]*\*\*' | sed 's/^- \*\*//; s/\*\*$//; s/\.$//' || true)"
-[[ -n "$summary" ]] || { echo "error: first bullet needs a bold lead (- **Like this.** ...)" >&2; exit 1; }
+silent=false
+if [[ -z "${body//[[:space:]]/}" ]]; then
+  [[ "$bump" == patch ]] || { echo "error: empty changelog entry on stdin (only a patch may have none)" >&2; exit 1; }
+  silent=true
+  summary="no agent-facing changes"
+else
+  # Summary: bold lead of the first bullet, without its trailing period.
+  summary="$(printf '%s\n' "$body" | grep -m1 -o '^- \*\*[^*]*\*\*' | sed 's/^- \*\*//; s/\*\*$//; s/\.$//' || true)"
+  [[ -n "$summary" ]] || { echo "error: first bullet needs a bold lead (- **Like this.** ...)" >&2; exit 1; }
+fi
 
 if ! $dry; then
   [[ "$(git branch --show-current)" == main ]] || { echo "error: not on main" >&2; exit 1; }
@@ -58,16 +67,19 @@ git rev-parse -q --verify "refs/tags/v$new" >/dev/null && { echo "error: tag v$n
 
 echo "release: $cur → $new — $summary"
 if $dry; then
-  printf '\n## %s\n\n%s\n\n(dry run: nothing changed)\n' "$new" "$body"
+  if $silent; then printf '\n(no CHANGELOG entry: installs update silently)\n(dry run: nothing changed)\n'
+  else printf '\n## %s\n\n%s\n\n(dry run: nothing changed)\n' "$new" "$body"; fi
   exit 0
 fi
 
 sed -i.bak "s/^version = \"$cur\"/version = \"$new\"/" "$toml" && rm -f "$toml.bak"
-{
-  head -n 2 CHANGELOG.md          # "# Changelog" + blank line
-  printf '## %s\n\n%s\n\n' "$new" "$body"
-  tail -n +3 CHANGELOG.md
-} > CHANGELOG.md.tmp && mv CHANGELOG.md.tmp CHANGELOG.md
+if ! $silent; then
+  {
+    head -n 2 CHANGELOG.md          # "# Changelog" + blank line
+    printf '## %s\n\n%s\n\n' "$new" "$body"
+    tail -n +3 CHANGELOG.md
+  } > CHANGELOG.md.tmp && mv CHANGELOG.md.tmp CHANGELOG.md
+fi
 
 git add "$toml" CHANGELOG.md
 git commit -q -m "Release $new: $summary"
