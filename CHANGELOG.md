@@ -1,9 +1,5 @@
 # Changelog
 
-## 0.20.0
-
-- **Staffed roles start at once:** roles ticked in the app's Start dialog (or `project start --with`) get their own agents right after the orchestrator registers, before it asks you to confirm the plan. If the plan changes, the orchestrator updates the librarian's handoff and tells it to reread.
-
 ## 0.19.0
 
 - **Project label.** `project label "<name>"` sets a project's human name: the space name and the Projects panel heading, with the key dimmed beside it. The key stays the project's ID (state file, project dir, commands). Orchestrators: if `project info` shows a label that is just the key, set a 2–4 word title-case name from the epic summary. Leave a label the user gave alone.
