@@ -68,7 +68,7 @@ Put the staffing in one line in that question's lead text: "Starting small: I ho
 
 **Adopted roles.** If `project status` lists a role as `adopted`, a session that already held that role's context joined the project before it started (`project adopt`). Name it in the staffing line ("the researcher you adopted gets its own agent"): it's promoted in Step 3 (§ Adopted roles) without a separate question. An adopted researcher stands in for the no-tasks researcher. For an adopted worker, the plan question also asks which ticket it holds.
 
-**Staffed roles.** If `project status` lists a role as `staffed`, the user started the project with that role on its own agent (`project start --with`, or a checkbox in the app's Start dialog). Don't host it or propose promoting it. Name it in the staffing line ("the librarian and watcher get their own agents now, as you asked"): it's spawned in Step 3 (§ Staffed roles). A staffed researcher stands in for the no-tasks researcher.
+**Staffed roles.** If `project status` lists a role as `staffed`, the user started the project with that role on its own agent (`project start --with`, or a checkbox in the app's Start dialog). Don't host it or propose promoting it. The user ticked it to have an agent from the start, so don't make it wait for the plan question: register (Step 3's `project register orchestrator`) and spawn it (§ Staffed roles) before you ask. Name it in the staffing line ("the librarian and watcher are up in their own tabs, as you asked"). A staffed researcher stands in for the no-tasks researcher.
 
 ## Step 2: Determine repo mapping
 
@@ -157,7 +157,7 @@ If promote refuses because the adopting session is still running, ask the user t
 
 ### Staffed roles
 
-A role marked `staffed` in `project status` gets its own agent now, right after registering (and after any adopted roles). Nothing has built up for it yet, so its handoff holds only the assignment part of § Handoff contents: the epic and DAG for the librarian, the repo for the watcher (no PRs yet), the open questions for the researcher. Write `$(project dir)/<role>.handoff.md`, then send the § Promotion boot task with `project spawn` in place of `project promote`. A staffed watcher means workers don't watch their own CI.
+A role marked `staffed` in `project status` gets its own agent before the plan question in Step 1, right after you register. Nothing has built up for it yet, so its handoff holds only the assignment part of § Handoff contents: the epic and the DAG you're about to propose for the librarian, the repo for the watcher (no PRs yet), the open questions for the researcher. Write `$(project dir)/<role>.handoff.md`, then send the § Promotion boot task with `project spawn` in place of `project promote`. If the user changes the plan, rewrite the DAG in `librarian.handoff.md` and send the librarian one line: `DAG changed — reread $(project dir)/librarian.handoff.md`. A staffed watcher means workers don't watch their own CI.
 
 If the epic had no tasks, promote the researcher now (§ Promotion; an adopted or staffed one already is) and wait for its new-ticket report. The researcher holds the sliced plan, so it confirms the plan with the user in its own pane before it reports; its report means the user approved it. Don't ask again. Rebuild the DAG (Step 1) from the report and continue at Step 3a.
 
